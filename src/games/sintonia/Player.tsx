@@ -1,13 +1,12 @@
 'use client';
 
-import { submitInput } from '@/platform/room/live-client';
-import { useLiveState, usePrivateState } from '@/platform/room/use-live-room';
+import { useLiveState, usePrivateState, useSubmitInput } from '@/platform/room/use-live-room';
 import { Button } from '@/platform/ui/Button';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { RankCard } from '@/platform/ui/Podium';
 import { TextInput } from '@/platform/ui/TextInput';
 import { ClassnameHelper } from '@/platform/util/classnames';
-import { FormEvent, ReactNode, useCallback, useRef, useState } from 'react';
+import { FormEvent, ReactNode, useState } from 'react';
 import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
 import { Dial, Needle, Poles } from './Dial';
@@ -65,44 +64,6 @@ function SintoniaPhone(session: Session) {
     return <SintoniaPhoneView {...session} state={state} secret={secret} />;
 }
 
-const RETRIES = 12;
-const pause = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
-
-/**
- * Sends this seat's input for a bucket, newest value wins. One request at a time: a needle being
- * dragged would otherwise fire dozens in parallel, and an old one could land last and stick.
- */
-function useSubmit({ code, seat, seatToken }: Omit<Session, 'name'>) {
-    const pending = useRef<{ round: number; value: PhoneInput } | null>(null);
-    const sending = useRef(false);
-
-    return useCallback(
-        (round: number, value: PhoneInput) => {
-            pending.current = { round, value };
-            if (sending.current) return;
-            sending.current = true;
-            void (async () => {
-                let failures = 0;
-                while (pending.current && failures < RETRIES) {
-                    const job = pending.current;
-                    pending.current = null;
-                    try {
-                        await submitInput(SINTONIA_ID, code, job.round, seat, job.value, seatToken);
-                        failures = 0;
-                        await pause(200);
-                    } catch {
-                        failures += 1;
-                        pending.current ??= job;
-                        await pause(1_000);
-                    }
-                }
-                sending.current = false;
-            })();
-        },
-        [code, seat, seatToken],
-    );
-}
-
 /** One player's screen. The host's own device renders this too when the host plays. */
 export function SintoniaPhoneView({
     code,
@@ -118,7 +79,12 @@ export function SintoniaPhoneView({
     /** The host's button, when this device is also running the game. */
     controls?: ReactNode;
 }) {
-    const submit = useSubmit({ code, seat, seatToken });
+    const { submit, failing } = useSubmitInput<PhoneInput>({
+        game: SINTONIA_ID,
+        code,
+        seat,
+        seatToken,
+    });
     const send = (value: PhoneInput) => submit(bucketOf(state.turn, state.phase), value);
 
     if (!state.players.some((player) => player.seat === seat)) return <LateJoinCard name={name} />;
@@ -140,6 +106,11 @@ export function SintoniaPhoneView({
                 <PsychicPhone key={state.nonce} state={state} secret={current} onClue={send} />
             ) : (
                 <GuesserPhone key={state.nonce} seat={seat} state={state} onSend={send} />
+            )}
+            {failing && (
+                <p role="status" className="text-sm text-amber-300">
+                    Sin conexión. Lo seguimos intentando…
+                </p>
             )}
             {controls}
         </PhoneStage>

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createLatestSender, LatestSender } from './latest-sender';
 import {
     fetchInputs,
     fetchPrivate,
@@ -8,6 +9,7 @@ import {
     publishPrivate,
     publishState,
     RoomAuthError,
+    submitInput,
 } from './live-client';
 
 /**
@@ -20,6 +22,7 @@ import {
  *  - `usePrivateState`   (phone): poll THIS seat's own private slice (a secret shown to
  *                         exactly one player, e.g. Sintonía's target for the psychic).
  *  - `usePublishedPrivate`(host): write one seat's private slice when it changes.
+ *  - `useSubmitInput`     (phone): deliver this seat's input for a round, newest value wins.
  *
  * Host calls carry the room's host token; a phone's private read carries its seat token, so a
  * secret never rides the public state document. Polling cadence mirrors presence (~1s) and is
@@ -29,6 +32,21 @@ import {
 const STATE_POLL_MS = 1_200;
 const INPUTS_POLL_MS = 1_000;
 const PRIVATE_POLL_MS = 1_200;
+/** A dragged needle changes dozens of times a second; this caps it at about five sends. */
+const INPUT_GAP_MS = 200;
+
+/** A `createLatestSender` that lives as long as the component. `send` must not close over props. */
+function useLatestSender<T>(
+    send: (job: T) => Promise<void>,
+    options?: Parameters<typeof createLatestSender<T>>[1],
+): LatestSender<T> {
+    const [sender] = useState(() => createLatestSender(send, options));
+    useEffect(() => {
+        sender.start();
+        return sender.stop;
+    }, [sender]);
+    return sender;
+}
 
 /**
  * Phone side: the room's current public state, kept fresh by polling. Re-renders only when
@@ -147,8 +165,9 @@ export function useLiveInputs<V>({
 /**
  * Host side: publish `state` to the room whenever it changes, so every polling phone sees the
  * new phase. `rev` is stamped with `Date.now()` on each publish (monotonic enough for change
- * detection and survives a host reload). Requires the host token. Fire-and-forget; a failed
- * write retries on the next state change. Pass `enabled: false` to hold publishing.
+ * detection and survives a host reload). Requires the host token. A lost write is retried until
+ * it lands: the next state change may never come if the phones have not seen this one. Pass
+ * `enabled: false` to hold publishing.
  */
 export function usePublishedState<S>({
     game,
@@ -163,10 +182,14 @@ export function usePublishedState<S>({
     hostToken: string | null;
     enabled?: boolean;
 }): void {
+    const sender = useLatestSender(
+        (job: { game: string; code: number; rev: number; state: S; hostToken: string }) =>
+            publishState(job.game, job.code, job.rev, job.state, job.hostToken),
+    );
     useEffect(() => {
         if (code === null || !enabled || state === null || !hostToken) return;
-        void publishState(game, code, Date.now(), state, hostToken).catch(() => {});
-    }, [game, code, state, hostToken, enabled]);
+        sender.push({ game, code, rev: Date.now(), state, hostToken });
+    }, [sender, game, code, state, hostToken, enabled]);
 }
 
 /**
@@ -222,7 +245,7 @@ export function usePrivateState<V>({
 /**
  * Host side: publish one seat's private slice (`value` for `seat`, `round`) whenever it
  * changes, so exactly that phone can read it via `usePrivateState`. Requires the host token.
- * Fire-and-forget. Pass `enabled: false` (or a null value/seat) to hold publishing.
+ * Retried until it lands. Pass `enabled: false` (or a null value/seat) to hold publishing.
  */
 export function usePublishedPrivate<V>({
     game,
@@ -241,8 +264,52 @@ export function usePublishedPrivate<V>({
     hostToken: string | null;
     enabled?: boolean;
 }): void {
+    const sender = useLatestSender(
+        (job: {
+            game: string;
+            code: number;
+            round: number;
+            seat: number;
+            value: V;
+            hostToken: string;
+        }) => publishPrivate(job.game, job.code, job.round, job.seat, job.value, job.hostToken),
+    );
     useEffect(() => {
         if (code === null || seat === null || value === null || !enabled || !hostToken) return;
-        void publishPrivate(game, code, round, seat, value, hostToken).catch(() => {});
-    }, [game, code, round, seat, value, hostToken, enabled]);
+        sender.push({ game, code, round, seat, value, hostToken });
+    }, [sender, game, code, round, seat, value, hostToken, enabled]);
+}
+
+/**
+ * Phone side: deliver this seat's input for a round, newest value wins, retried until it lands.
+ * `failing` is true while it is not getting through, so the screen can say so.
+ */
+export function useSubmitInput<V>({
+    game,
+    code,
+    seat,
+    seatToken,
+}: {
+    game: string;
+    code: number;
+    seat: number;
+    seatToken: string;
+}): { submit: (round: number, value: V) => void; failing: boolean } {
+    const [failing, setFailing] = useState(false);
+    const sender = useLatestSender(
+        (job: {
+            game: string;
+            code: number;
+            round: number;
+            seat: number;
+            value: V;
+            seatToken: string;
+        }) => submitInput(job.game, job.code, job.round, job.seat, job.value, job.seatToken),
+        { gapMs: INPUT_GAP_MS, onFailing: setFailing },
+    );
+    const submit = useCallback(
+        (round: number, value: V) => sender.push({ game, code, round, seat, value, seatToken }),
+        [sender, game, code, seat, seatToken],
+    );
+    return { submit, failing };
 }

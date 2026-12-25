@@ -226,7 +226,17 @@ export function LiveLobby({
         // fill.
         onUnauthorized: () => void startNewRoom(),
     });
-    const players = useMemo(() => rosterFromInputs(rosterInputs), [rosterInputs]);
+    // The host's own seat counts from the moment it is claimed: the roster poll may take a second
+    // to bring it back, and a game started in between would leave the host out of it.
+    const players = useMemo(
+        () =>
+            rosterFromInputs(
+                hostSeat
+                    ? { ...rosterInputs, [hostSeat.seat]: { name: hostSeat.name } }
+                    : rosterInputs,
+            ),
+        [rosterInputs, hostSeat],
+    );
 
     const start = useCallback(() => {
         setStartedPlayers(players);
@@ -271,7 +281,7 @@ export function LiveLobby({
                         fullWidth
                         startContent={ready ? <BiPlay size={22} /> : undefined}
                         onPress={start}
-                        isDisabled={!ready}
+                        isDisabled={!ready || joining}
                     >
                         {ready
                             ? 'Empezar partida'

@@ -438,13 +438,14 @@ export const randomTarget = (): number => 4 + Math.floor(Math.random() * 93);
 /** Deals turns without repeating a card until the whole deck has been seen. */
 export const createDealer = (): (() => Deal) => {
     let deck: Spectrum[] = [];
-    const draw = (): Spectrum => {
-        if (deck.length === 0) deck = shuffle(SPECTRUMS);
-        return deck.pop() as Spectrum;
+    return () => {
+        // Both cards from the same shuffle, or a fresh one could offer the same card twice.
+        if (deck.length < 2) deck = shuffle(SPECTRUMS);
+        const [first, second] = deck.splice(-2);
+        return {
+            nonce: Math.random().toString(36).slice(2, 10),
+            options: [first, second],
+            target: randomTarget(),
+        };
     };
-    return () => ({
-        nonce: Math.random().toString(36).slice(2, 10),
-        options: [draw(), draw()],
-        target: randomTarget(),
-    });
 };

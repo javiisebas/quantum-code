@@ -45,7 +45,8 @@ function SintoniaGame({
 
     // The host is one of the players: from here on this device is their phone, plus the one
     // button that moves the game along. Choosing how to play is still the host's job.
-    if (hostSeat && state.phase !== 'setup') {
+    const hostPlays = state.players.some((player) => player.seat === hostSeat?.seat);
+    if (hostSeat && hostPlays && state.phase !== 'setup') {
         return (
             <LiveManifestProvider manifest={sintoniaManifest}>
                 <SintoniaPhoneView

@@ -13,6 +13,17 @@ import type { StateDoc } from './live-store';
 import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER } from './tokens';
 
 /**
+ * The server understood the request and refused it. Sending the same thing again would be refused
+ * again, so this is the one failure not worth retrying.
+ */
+export class RoomRejectedError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'RoomRejectedError';
+    }
+}
+
+/**
  * The capability presented was rejected (401/403). Unlike a dropped request this is TERMINAL:
  * polling again with the same token will fail forever, so callers must distinguish it from the
  * transient failures they are right to swallow.
@@ -22,7 +33,7 @@ import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER } from './tokens';
  * Left undetected, the host sits in front of a lobby that never fills, with no error and no way
  * out, while the room it is polling quietly belongs to nobody.
  */
-export class RoomAuthError extends Error {
+export class RoomAuthError extends RoomRejectedError {
     constructor(message = 'Room capability rejected') {
         super(message);
         this.name = 'RoomAuthError';
@@ -30,6 +41,18 @@ export class RoomAuthError extends Error {
 }
 
 const isAuthFailure = (status: number): boolean => status === 401 || status === 403;
+
+/** 408 and 429 ask for another try later; every other 4xx is a final answer. */
+const isRejection = (status: number): boolean =>
+    status >= 400 && status < 500 && status !== 408 && status !== 429;
+
+const assertWritten = (res: Response, what: string): void => {
+    if (res.ok) return;
+    const message = `Failed to ${what}: ${res.status}`;
+    if (isAuthFailure(res.status)) throw new RoomAuthError(message);
+    if (isRejection(res.status)) throw new RoomRejectedError(message);
+    throw new Error(message);
+};
 
 /** GET the room's public live state, or null when nothing has been published yet. */
 export const fetchState = async <S>(game: string, code: number): Promise<StateDoc<S> | null> => {
@@ -51,7 +74,7 @@ export const publishState = async <S>(
         headers: { 'Content-Type': 'application/json', [HOST_TOKEN_HEADER]: hostToken },
         body: JSON.stringify({ code, rev, state }),
     });
-    if (!res.ok) throw new Error(`Failed to publish state: ${res.statusText}`);
+    assertWritten(res, 'publish state');
 };
 
 /** POST this seat's input for a round (proves seat ownership with the seat token). */
@@ -68,7 +91,7 @@ export const submitInput = async <V>(
         headers: { 'Content-Type': 'application/json', [SEAT_TOKEN_HEADER]: seatToken },
         body: JSON.stringify({ code, round, seat, value }),
     });
-    if (!res.ok) throw new Error(`Failed to submit input: ${res.statusText}`);
+    assertWritten(res, 'submit input');
 };
 
 /** GET every seat's input for a round as `{ [seat]: value }` (host only). */
@@ -105,7 +128,7 @@ export const publishPrivate = async <V>(
         headers: { 'Content-Type': 'application/json', [HOST_TOKEN_HEADER]: hostToken },
         body: JSON.stringify({ code, round, seat, value }),
     });
-    if (!res.ok) throw new Error(`Failed to publish private: ${res.statusText}`);
+    assertWritten(res, 'publish private');
 };
 
 /** GET this seat's own private value for a round (proves seat ownership), or null. */
