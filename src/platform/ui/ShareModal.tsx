@@ -20,10 +20,10 @@ interface ShareModalProps {
  * The `game` prop is gone: the QR now encodes `/j/<code>` and the server resolves the game.
  */
 export const ShareModal: FC<ShareModalProps> = ({ code, gameName }) => (
-    <div>
+    <>
         <ModalHeader className="text-lg font-bold text-white">Comparte la partida</ModalHeader>
         <ModalBody className="pb-8">
             <RoomShare code={code} gameName={gameName} />
         </ModalBody>
-    </div>
+    </>
 );

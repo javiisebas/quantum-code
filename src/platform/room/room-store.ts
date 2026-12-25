@@ -25,6 +25,7 @@ import { Redis } from '@upstash/redis';
  */
 
 import { generateCode } from './code';
+import { emitRoomSignal } from './signal-bus';
 import type { SeatClaim } from './tokens';
 
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days.
@@ -432,8 +433,11 @@ export const writeRoomIfAbsent = <T>(
     getStore().writeIfAbsent<T>(namespace, code, value);
 
 /** Delete a room (payload + seat counter + seat tokens + host meta). Returns whether a payload was removed. */
-export const deleteRoom = (namespace: string, code: number): Promise<boolean> =>
-    getStore().delete(namespace, code);
+export const deleteRoom = async (namespace: string, code: number): Promise<boolean> => {
+    const removed = await getStore().delete(namespace, code);
+    emitRoomSignal(namespace, code, { type: 'closed' });
+    return removed;
+};
 
 /**
  * Reserve `code` for `game` arcade-wide. Returns the owning game afterwards: `game` when the

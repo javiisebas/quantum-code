@@ -17,7 +17,7 @@ import { forwardRef, ReactNode } from 'react';
 
 /** The shared "glass bar" surface for every floating control cluster. */
 export const FLOATING_BAR =
-    'flex items-center gap-1 rounded-2xl bg-gray-900/70 p-2 shadow-2xl shadow-black/40 ring-1 ring-white/10 backdrop-blur-md';
+    'flex items-center gap-1 rounded-2xl bg-gray-900/70 p-2 shadow-2xl shadow-black/40 ring-1 ring-inset ring-white/10 backdrop-blur-md';
 
 /** A thin vertical separator for use inside a FLOATING_BAR. */
 export const BarDivider = () => <span className="mx-1 h-6 w-px bg-white/10" aria-hidden="true" />;
@@ -45,7 +45,7 @@ export const BarButton = forwardRef<HTMLButtonElement, BarButtonProps>(function 
             closeDelay={0}
             classNames={{
                 content:
-                    'rounded-lg bg-gray-950/95 px-2.5 py-1 text-xs font-medium text-white shadow-xl ring-1 ring-white/10',
+                    'rounded-lg bg-gray-950/95 px-2.5 py-1 text-xs font-medium text-white shadow-xl ring-1 ring-inset ring-white/10',
             }}
         >
             <IconButton

@@ -1,40 +1,93 @@
+import { randomUUID } from 'node:crypto';
+import type { RoomEvent } from './room-event';
+import { parseTargets, signBody, webhookBody, webhookKind } from './webhook-format';
+
 /**
- * Outbound webhook seam for room lifecycle events.
+ * Outbound webhooks for room events: every address in `QUANTUM_WEBHOOK_URL` gets a signed POST.
+ * A no-op when none is configured, so it is safe to call unconditionally. Always call it inside
+ * `after()`: with retries a delivery can outlive the response by several seconds.
  *
- * When `QUANTUM_WEBHOOK_URL` is configured, room events (a room being created, a game
- * ending, …) are POSTed to it as JSON — enough to wire an arcade into Discord/Slack,
- * an analytics sink, or any automation, without any game knowing about it. When the
- * env var is unset it is a no-op, so this is safe to call unconditionally. Dispatch is
- * fire-and-forget: a slow or failing webhook never blocks or breaks gameplay.
+ * The address IS a credential (Discord and Slack put the token in the path), so nothing here ever
+ * logs it, nor the error of a failed fetch, whose cause names the host. See docs/webhooks.md.
  */
+const TIMEOUT_MS = 5_000;
+/** Waits between attempts, so there is always one attempt more than there are waits. */
+const BACKOFF_MS = [1_000, 3_000];
+const MAX_RETRY_AFTER_MS = 10_000;
 
-export type RoomEventType = 'room.created' | 'game.ended';
+type Attempt =
+    | { outcome: 'delivered' }
+    | { outcome: 'failed'; reason: string; retry: boolean; retryAfterMs: number };
 
-export interface RoomEvent {
-    type: RoomEventType;
-    /** Game id, e.g. 'codenames'. */
-    game: string;
-    /** Room join code. */
-    code: number;
-    /** Epoch ms when the event was emitted. */
-    at: number;
-    /** Optional extra data (winner, player count, …). */
-    meta?: Record<string, unknown>;
-}
+const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Emit a room event to the configured webhook. No-op when none is configured. */
-export const emitRoomEvent = (event: Omit<RoomEvent, 'at'>): void => {
-    const url = process.env.QUANTUM_WEBHOOK_URL;
-    if (!url) return;
+const retryAfterMs = (response: Response): number => {
+    const seconds = Number(response.headers.get('retry-after'));
+    return Number.isFinite(seconds) ? Math.min(seconds * 1000, MAX_RETRY_AFTER_MS) : 0;
+};
 
-    const payload: RoomEvent = { ...event, at: Date.now() };
+const attemptDelivery = async (url: URL, init: RequestInit): Promise<Attempt> => {
+    try {
+        const response = await fetch(url, {
+            ...init,
+            // Following a redirect would turn the POST into a GET and look like a success.
+            redirect: 'manual',
+            signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        // Frees the connection; whether that works says nothing about the delivery.
+        response.body?.cancel().catch(() => {});
+        if (response.ok) return { outcome: 'delivered' };
+        const { status } = response;
+        return {
+            outcome: 'failed',
+            reason: `HTTP ${status}`,
+            retry: status === 408 || status === 429 || status >= 500,
+            retryAfterMs: retryAfterMs(response),
+        };
+    } catch {
+        return { outcome: 'failed', reason: 'no response', retry: true, retryAfterMs: 0 };
+    }
+};
 
-    void fetch(url, {
+const deliver = async (url: URL, position: number, event: RoomEvent): Promise<void> => {
+    const kind = webhookKind(url);
+    const body = webhookBody(kind, event);
+    const timestamp = String(Math.floor(event.at / 1000));
+    const secret = process.env.QUANTUM_WEBHOOK_SECRET;
+    const init: RequestInit = {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        keepalive: true,
-    }).catch(() => {
-        /* best-effort; never let a webhook failure affect the game */
-    });
+        headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'quantum-arcade-webhooks',
+            'X-Quantum-Event': event.type,
+            'X-Quantum-Delivery': event.id,
+            'X-Quantum-Timestamp': timestamp,
+            ...(secret ? { 'X-Quantum-Signature': signBody(secret, timestamp, body) } : {}),
+        },
+        body,
+    };
+
+    for (let attempt = 0; ; attempt += 1) {
+        const result = await attemptDelivery(url, init);
+        if (result.outcome === 'delivered') return;
+        if (!result.retry || attempt >= BACKOFF_MS.length) {
+            console.warn(
+                `Webhook ${position + 1} (${kind}) dropped ${event.type} ${event.id} after ${attempt + 1} attempt(s): ${result.reason}`,
+            );
+            return;
+        }
+        await wait(Math.max(BACKOFF_MS[attempt], result.retryAfterMs));
+    }
+};
+
+/** Send a room event to every configured webhook. Never rejects. */
+export const emitRoomEvent = async (event: Omit<RoomEvent, 'id' | 'at'>): Promise<void> => {
+    const { targets, invalid } = parseTargets(process.env.QUANTUM_WEBHOOK_URL);
+    if (invalid > 0) {
+        console.warn(`QUANTUM_WEBHOOK_URL: ${invalid} invalid address(es) ignored`);
+    }
+    if (targets.length === 0) return;
+
+    const full: RoomEvent = { ...event, id: randomUUID(), at: Date.now() };
+    await Promise.all(targets.map((url, position) => deliver(url, position, full)));
 };

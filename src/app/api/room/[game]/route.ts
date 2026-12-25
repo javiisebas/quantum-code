@@ -1,6 +1,7 @@
 import { getServerGame } from '@/games/registry.server';
 import { emitRoomEvent } from '@/platform/events/webhooks';
 import { parseCode } from '@/platform/room';
+import { clearState } from '@/platform/room/live-store';
 import {
     allocateCode,
     deleteRoom,
@@ -172,6 +173,8 @@ export async function DELETE(request: Request, { params }: RouteContext) {
     }
 
     try {
+        // First the state, then the news: a phone that hears it and looks must find nothing.
+        await clearState(mod.namespace, code);
         const success = await deleteRoom(mod.namespace, code);
         // Hand the code back to the pool whether or not a payload was there to remove: the
         // reservation outlives the room otherwise, and a released room's code should be
@@ -183,7 +186,7 @@ export async function DELETE(request: Request, { params }: RouteContext) {
                 { status: 404 },
             );
         }
-        after(() => emitRoomEvent({ type: 'game.ended', game, code }));
+        after(() => emitRoomEvent({ type: 'room.closed', game, code }));
         return NextResponse.json({ message: 'Room deleted successfully' });
     } catch (error: unknown) {
         console.error(`Failed to delete ${game} room:`, error);

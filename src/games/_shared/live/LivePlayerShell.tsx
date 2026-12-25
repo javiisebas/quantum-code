@@ -2,8 +2,9 @@
 
 import { getManifest } from '@/games/registry';
 import type { GameManifest } from '@/games/types';
+import { useWakeLock } from '@/platform/device/use-wake-lock';
 import { LocalStorageHelper } from '@/platform/persistence/local-storage';
-import { submitInput } from '@/platform/room/live-client';
+import { RoomAuthError, RoomRejectedError, submitInput } from '@/platform/room/live-client';
 import { usePlayerRoom } from '@/platform/room/use-player-room';
 import { useHeartbeat } from '@/platform/room/use-presence';
 import { Button } from '@/platform/ui/Button';
@@ -15,24 +16,30 @@ import { Screen, ScreenBody } from '@/platform/ui/Screen';
 import { Surface } from '@/platform/ui/Surface';
 import { TextInput } from '@/platform/ui/TextInput';
 import { TopBar } from '@/platform/ui/TopBar';
-import { FormEvent, ReactNode, useEffect, useState } from 'react';
+import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { LiveRoomPayload, ROSTER_ROUND } from './live-session';
 import { LiveManifestProvider } from './PhoneStage';
+import { RejoinContext } from './use-game-state';
 
 /**
  * Shared phone shell for LIVE games. Handles everything before the game itself: validate the
  * code, claim a stable seat, ask the player's name once, and register that name in the room
  * roster (input round 0) so the host lobby lists them. Then it hands the game its
- * `{ code, seat, name }` and the game renders the live phases via `useLiveState`.
+ * `{ code, seat, name }` and the game renders the live phases via `useGameState`.
  *
  * The name is remembered across games/rooms (a player types it once), and re-registered on every
- * mount so a reconnecting phone reappears in the roster.
+ * mount, every time the phone comes back to the front and every time the lobby does. That
+ * write is also how a phone learns its seat is dead (401: the room was re-created): it drops the
+ * seat and starts over with a new one.
  *
  * A missing or dead code lands on the platform's `<JoinScreen>` — the same one screen every
  * other way in ends at — rather than a per-game form.
  */
 export const NAME_KEY = 'quantum:player-name';
 const MAX_NAME = 16;
+const ROSTER_RETRY_MS = 2_000;
+/** A room that rejects seats it has just given out is broken: don't claim them all. */
+const MAX_RECLAIMS = 2;
 
 interface LivePlayerShellProps {
     game: string;
@@ -47,7 +54,7 @@ interface LivePlayerShellProps {
 
 export function LivePlayerShell({ game, code, children }: LivePlayerShellProps) {
     const manifest = getManifest(game);
-    const { status, seat, seatToken } = usePlayerRoom<LiveRoomPayload>({
+    const { status, closed, seat, seatToken, releaseSeat } = usePlayerRoom<LiveRoomPayload>({
         game,
         code,
         withSeat: true,
@@ -64,11 +71,46 @@ export function LivePlayerShell({ game, code, children }: LivePlayerShellProps) 
         setNameLoaded(true);
     }, []);
 
-    // Register (or refresh) this seat's name in the roster whenever we have all four.
+    const reclaims = useRef(0);
+    const [visit, setVisit] = useState(0);
+    const rejoin = useCallback(() => setVisit((count) => count + 1), []);
+
+    useWakeLock(status === 'ready');
+
+    // Register (or refresh) this seat's name in the roster whenever we have all four, until it
+    // gets there: a phone missing from the roster is a player missing from the game.
     useEffect(() => {
         if (code === null || seat === null || !seatToken || name.length === 0) return;
-        void submitInput(game, code, ROSTER_ROUND, seat, { name }, seatToken).catch(() => {});
-    }, [game, code, seat, seatToken, name]);
+        let done = false;
+        let timer: number | undefined;
+        const register = async () => {
+            window.clearTimeout(timer);
+            try {
+                await submitInput(game, code, ROSTER_ROUND, seat, { name }, seatToken);
+                reclaims.current = 0;
+            } catch (error: unknown) {
+                if (done) return;
+                if (error instanceof RoomAuthError) {
+                    if (reclaims.current >= MAX_RECLAIMS) return;
+                    reclaims.current += 1;
+                    releaseSeat();
+                } else if (!(error instanceof RoomRejectedError)) {
+                    window.clearTimeout(timer);
+                    timer = window.setTimeout(() => void register(), ROSTER_RETRY_MS);
+                }
+            }
+        };
+        const onVisible = () => {
+            if (document.visibilityState === 'visible') void register();
+        };
+        void register();
+        document.addEventListener('visibilitychange', onVisible);
+        return () => {
+            done = true;
+            window.clearTimeout(timer);
+            document.removeEventListener('visibilitychange', onVisible);
+        };
+    }, [game, code, seat, seatToken, name, visit, releaseSeat]);
 
     if (code === null) {
         return <JoinScreen />;
@@ -80,19 +122,21 @@ export function LivePlayerShell({ game, code, children }: LivePlayerShellProps) 
 
     // Unknown/expired code (or no seat yet) → back to the one join screen, told why.
     if (status === 'empty' || seat === null || seatToken === null || !manifest) {
-        return <JoinScreen initialError="unknown" />;
+        return <JoinScreen initialError={closed ? 'closed' : 'unknown'} />;
     }
 
     if (name.length === 0) {
         return <NameForm manifest={manifest} onSubmit={setName} />;
     }
 
-    // Every `<PhoneStage>` a live game renders — in any phase, in any of the three games — reads
+    // Every `<PhoneStage>` a live game renders — in any phase of any game — reads
     // the manifest from here, so the phone's top bar is identical to the host's and to the four
     // secret-card games'.
     return (
         <LiveManifestProvider manifest={manifest}>
-            <ErrorBoundary>{children({ code, seat, name, seatToken })}</ErrorBoundary>
+            <RejoinContext.Provider value={rejoin}>
+                <ErrorBoundary>{children({ code, seat, name, seatToken })}</ErrorBoundary>
+            </RejoinContext.Provider>
         </LiveManifestProvider>
     );
 }

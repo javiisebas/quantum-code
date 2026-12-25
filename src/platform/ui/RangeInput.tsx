@@ -1,5 +1,6 @@
 'use client';
 
+import { FOCUS_RING } from '@/platform/ui/Button';
 import { ClassnameHelper } from '@/platform/util/classnames';
 import { forwardRef, type InputHTMLAttributes } from 'react';
 
@@ -26,7 +27,8 @@ export const RangeInput = forwardRef<HTMLInputElement, RangeInputProps>(function
             type="range"
             className={ClassnameHelper.join(
                 'h-2 w-full cursor-pointer appearance-none rounded-full bg-white/15 outline-none',
-                'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white/40',
+                FOCUS_RING,
+                'focus-visible:outline-offset-4',
                 accentClass,
                 className,
             )}

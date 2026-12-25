@@ -13,7 +13,7 @@ export function WerewolfHost() {
     return (
         <PerPlayerHost
             game={werewolfManifest.id}
-            build={buildWerewolf}
+            build={({ count }) => buildWerewolf(count)}
             project={projectWerewolf}
             card={(view, actions) => <WerewolfCard view={view} actions={actions} />}
         />

@@ -60,8 +60,8 @@ export type ButtonSize = 'md' | 'lg' | 'hero';
 /**
  * One focus ring, one geometry, everywhere. Purple on the app's neutral surfaces; white where the
  * control sits ON colour (the Codenames board, a live camera feed, the floating dock) and purple
- * would clash or vanish. Exported because the two raw `<button>`s that no variant can express —
- * the Codenames flip-card and Chispas' vote options — must still focus like everything else.
+ * would clash or vanish. Exported for the raw `<button>`s that no variant can express (a flip-card,
+ * a choice in a list), which must still focus like everything else.
  */
 export const FOCUS_RING =
     'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500';
@@ -81,8 +81,8 @@ const DISABLED =
 
 const VARIANT: Record<ButtonVariant, string> = {
     primary: `bg-purple-600 font-semibold text-white shadow-lg shadow-purple-950/40 hover:bg-purple-500 ${FOCUS_RING}`,
-    accent: `font-semibold text-white shadow-lg shadow-black/20 ${FOCUS_RING}`,
-    danger: `bg-rose-600 font-semibold text-white shadow-lg shadow-rose-950/40 hover:bg-rose-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-500`,
+    accent: `font-semibold shadow-lg shadow-black/20 ${FOCUS_RING}`,
+    danger: `bg-rose-600 font-semibold text-white shadow-lg shadow-rose-950/40 hover:bg-rose-500 ${FOCUS_RING}`,
     secondary: `border-white/15 font-medium text-white hover:bg-white/5 ${FOCUS_RING}`,
 };
 
@@ -102,6 +102,8 @@ const HERO_SIZE: Record<ButtonSize, HeroButtonProps['size']> = {
 };
 
 const SIZE: Partial<Record<ButtonSize, string>> = {
+    // HeroUI's own `md` is 40px, under the 44px a thumb needs.
+    md: 'h-11',
     hero: 'h-24 text-3xl font-extrabold short:h-20',
 };
 
@@ -177,9 +179,14 @@ const ICON_TONE = {
 // The raised key used to be the app's only CIRCLE, so the header wore a circle on its left and
 // rounded rectangles on its right — two shapes for one row of chrome.
 const ICON_SURFACE = {
-    raised: 'rounded-xl bg-white/5 ring-1 ring-inset ring-white/10 transition active:scale-90',
-    bar: 'rounded-xl transition-all duration-200 hover:-translate-y-0.5 active:scale-90',
+    raised: `rounded-xl bg-white/5 ring-1 ring-inset ring-white/15 transition active:scale-90 ${FOCUS_RING}`,
+    bar: `rounded-xl transition-all duration-200 hover:-translate-y-0.5 active:scale-90 ${FOCUS_RING_LIGHT}`,
 } as const;
+
+const ICON_SIZE: Record<IconButtonSize, string> = {
+    md: 'h-11 w-11 min-w-11',
+    lg: 'h-12 w-12 min-w-12',
+};
 
 // forwardRef, not FC: HeroUI's `<Tooltip>` clones its trigger and attaches a ref to it, so the
 // dock's tooltip-labelled keys (`BarButton`) cannot reach the DOM node without this.
@@ -196,8 +203,8 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
             variant="light"
             disableRipple
             className={ClassnameHelper.join(
-                FOCUS_RING_LIGHT,
                 ICON_SURFACE[surface],
+                ICON_SIZE[size],
                 ICON_TONE[tone],
                 className,
                 DISABLED,

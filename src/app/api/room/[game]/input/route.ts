@@ -1,5 +1,6 @@
 import { getServerGame } from '@/games/registry.server';
 import { parseCode } from '@/platform/room';
+import { SERVER_TIME_HEADER } from '@/platform/room/clock';
 import { putInput, readInputs } from '@/platform/room/live-store';
 import { verifyHost, verifySeat } from '@/platform/room/room-store';
 import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
@@ -21,7 +22,7 @@ import { NextResponse } from 'next/server';
 type RouteContext = { params: Promise<{ game: string }> };
 
 const MAX_SEAT = 24; // matches the room-store seat ceiling.
-const MAX_ROUND = 10_000; // generous upper bound so a junk round never keys a huge space.
+const MAX_ROUND = 1_000_000; // rounds are `epoch * 1000 + step`; the bound only stops junk.
 const MAX_VALUE_BYTES = 16 * 1024; // a single answer/vote/name — small.
 
 const unknownGame = (game: string) =>
@@ -110,7 +111,11 @@ export async function GET(request: Request, { params }: RouteContext) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
         const inputs = await readInputs(mod.namespace, code, round);
-        return NextResponse.json({ inputs });
+        // The host never reads the public state, so this is where it learns the server's time.
+        return NextResponse.json(
+            { inputs },
+            { headers: { [SERVER_TIME_HEADER]: String(Date.now()) } },
+        );
     } catch (error: unknown) {
         console.error(`Failed to read ${game} inputs:`, error);
         return NextResponse.json({ inputs: {} });

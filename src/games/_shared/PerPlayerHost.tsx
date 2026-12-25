@@ -1,24 +1,27 @@
 'use client';
 
 import { accentOf } from '@/games/_shared/accents';
+import { useGameOptions, type GameOptions } from '@/games/_shared/options';
 import { getManifest } from '@/games/registry';
+import type { GameContent } from '@/games/types';
+import { SoundToggle } from '@/platform/feedback';
 import { LocalStorageHelper } from '@/platform/persistence/local-storage';
 import { claimSeat, deleteRoom, openRoom, resumeRoom } from '@/platform/room/room-client';
 import type { SeatClaim } from '@/platform/room/tokens';
 import { isSeatClaim, seatStorageKey } from '@/platform/room/use-player-room';
 import { useHeartbeat, useLiveCount } from '@/platform/room/use-presence';
-import { Button, IconButton } from '@/platform/ui/Button';
-import { Eyebrow } from '@/platform/ui/Eyebrow';
+import { Button } from '@/platform/ui/Button';
 import { HostLobby } from '@/platform/ui/HostLobby';
 import { HowToPlayButton } from '@/platform/ui/HowToPlay';
 import { LobbyPanel } from '@/platform/ui/LobbyPanel';
 import { Loading } from '@/platform/ui/Loading';
 import { RoomError } from '@/platform/ui/RoomError';
 import { Screen, ScreenBody } from '@/platform/ui/Screen';
+import { Stepper } from '@/platform/ui/Stepper';
 import { Surface } from '@/platform/ui/Surface';
 import { TopBar, TopBarAction } from '@/platform/ui/TopBar';
 import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { BiIdCard, BiJoystick, BiMinus, BiPlus, BiQr, BiRefresh } from 'react-icons/bi';
+import { BiIdCard, BiQr, BiRefresh } from 'react-icons/bi';
 
 /**
  * Shared host ("shared screen") lobby for per-player-secret games (Spyfall, Undercover,
@@ -28,6 +31,9 @@ import { BiIdCard, BiJoystick, BiMinus, BiPlus, BiQr, BiRefresh } from 'react-ic
  *   1. config phase → how many are playing? (the deal is built for exactly that many seats);
  *   2. live phase   → the shared <HostLobby>: the way in on the left, who has connected and
  *      "Nueva ronda" on the right.
+ *
+ * Both phases carry the game's «Opciones» button when it has something to choose. A round is
+ * dealt once and sealed, so whatever changes in the live lobby applies to the next one.
  *
  * The live phase is the SAME `<HostLobby>` the live games use, so all eight games in the arcade
  * wait in a lobby that looks and behaves identically — that shared chrome is the whole point of
@@ -48,10 +54,12 @@ import { BiIdCard, BiJoystick, BiMinus, BiPlus, BiQr, BiRefresh } from 'react-ic
  * dealing AFTER the roster fills (a host-authoritative payload rewrite plus polling phones),
  * which is a change to the sealed-secret path and belongs in its own pass.
  */
-interface PerPlayerHostProps<T, V> {
+interface PerPlayerHostProps<T, V, C> {
     game: string;
+    /** The game's cards, for a game that deals from packs. */
+    content?: GameContent<C>;
     /** Build the shared payload for `count` players (one secret per seat). */
-    build: (count: number) => T;
+    build: (round: { count: number; options: GameOptions<C> }) => T;
     /** Project the payload down to one seat's view — the same pure fn the server applies. */
     project: (payload: T, seat: number) => V;
     /**
@@ -79,11 +87,19 @@ type Phase<T> =
 
 const storageKey = (game: string) => `quantum:host:${game}`;
 
-export function PerPlayerHost<T, V>({ game, build, project, card }: PerPlayerHostProps<T, V>) {
+export function PerPlayerHost<T, V, C = unknown>({
+    game,
+    content,
+    build,
+    project,
+    card,
+}: PerPlayerHostProps<T, V, C>) {
     const manifest = getManifest(game);
     const minPlayers = manifest?.minPlayers ?? 3;
     const maxPlayers = manifest?.maxPlayers ?? 12;
     const acc = accentOf(manifest?.accent ?? 'purple');
+
+    const { options, summary, edit } = useGameOptions(manifest, content);
 
     const [count, setCount] = useState(minPlayers);
     const [phase, setPhase] = useState<Phase<T>>({ kind: 'config' });
@@ -96,8 +112,8 @@ export function PerPlayerHost<T, V>({ game, build, project, card }: PerPlayerHos
     const [joining, setJoining] = useState(false);
     const [joinError, setJoinError] = useState<string | null>(null);
 
-    const buildRef = useRef(build);
-    buildRef.current = build;
+    const buildRef = useRef((players: number) => build({ count: players, options }));
+    buildRef.current = (players) => build({ count: players, options });
 
     // Resume a persisted round on mount (guard against StrictMode double-invoke).
     const bootstrappedRef = useRef(false);
@@ -314,6 +330,7 @@ export function PerPlayerHost<T, V>({ game, build, project, card }: PerPlayerHos
         const seats = Array.from({ length: Math.min(connected, count) }, (_, i) =>
             hostSeat === i + 1 ? 'Tú (anfitrión)' : `Jugador ${i + 1}`,
         );
+        const waitingForNextRound = hostSeat === null && hostPlays && hostClaim !== null;
         return (
             <HostLobby manifest={manifest} code={phase.code}>
                 <LobbyPanel
@@ -334,38 +351,49 @@ export function PerPlayerHost<T, V>({ game, build, project, card }: PerPlayerHos
                     }
                     footer={
                         <>
-                            {hostSeat !== null ? (
-                                <Button
-                                    variant="secondary"
-                                    fullWidth
-                                    startContent={<BiIdCard size={20} />}
-                                    onPress={() => setHostView('card')}
-                                >
-                                    Ver mi carta
-                                </Button>
-                            ) : hostPlays && hostClaim ? (
+                            {waitingForNextRound && (
                                 // They asked to play but the deal was already fully claimed —
                                 // the persisted intent seats them the moment a new round deals.
                                 <p className="text-center text-xs text-amber-300">
                                     Este reparto ya estaba completo: tendrás carta en la próxima
                                     ronda.
                                 </p>
-                            ) : (
-                                <Button
-                                    variant="secondary"
-                                    fullWidth
-                                    isDisabled={joining}
-                                    startContent={<BiJoystick size={20} />}
-                                    onPress={joinRound}
-                                >
-                                    Yo también juego
-                                </Button>
                             )}
+                            {/* One row, so the options cost the roster no height on a phone. */}
+                            <div className="grid auto-cols-fr grid-flow-col gap-2">
+                                {hostSeat !== null ? (
+                                    <Button
+                                        variant="secondary"
+                                        size="md"
+                                        fullWidth
+                                        startContent={<BiIdCard size={18} />}
+                                        onPress={() => setHostView('card')}
+                                    >
+                                        Ver mi carta
+                                    </Button>
+                                ) : (
+                                    !waitingForNextRound && (
+                                        <Button
+                                            variant="secondary"
+                                            size="md"
+                                            fullWidth
+                                            className="px-2"
+                                            isDisabled={joining}
+                                            onPress={joinRound}
+                                        >
+                                            Yo también juego
+                                        </Button>
+                                    )
+                                )}
+                                {edit}
+                            </div>
                             {joinError && (
                                 <p className="text-center text-xs text-amber-300">{joinError}</p>
                             )}
-                            <p className="text-center text-xs text-gray-500">
-                                Reparte secretos nuevos con el mismo grupo.
+                            <p className="truncate text-center text-xs text-gray-500">
+                                {summary
+                                    ? `Próxima ronda: ${summary}`
+                                    : 'Reparte secretos nuevos con el mismo grupo.'}
                             </p>
                         </>
                     }
@@ -376,9 +404,6 @@ export function PerPlayerHost<T, V>({ game, build, project, card }: PerPlayerHos
 
     // Config phase: the deal has to know how many seats it is for, so this comes before the room
     // (and therefore before the code) exists.
-    const dec = () => setCount((c) => Math.max(minPlayers, c - 1));
-    const inc = () => setCount((c) => Math.min(maxPlayers, c + 1));
-
     return (
         // The page is the one rail so the CHROME spans it (a top bar squeezed into a 448px column
         // in the middle of a TV, with the game's name truncated, is not chrome — it's debris).
@@ -388,49 +413,41 @@ export function PerPlayerHost<T, V>({ game, build, project, card }: PerPlayerHos
             <TopBar
                 emoji={manifest.emoji}
                 title={manifest.name}
-                right={<HowToPlayButton manifest={manifest} />}
+                right={
+                    <>
+                        <SoundToggle />
+                        <HowToPlayButton manifest={manifest} />
+                    </>
+                }
             />
             <ScreenBody>
                 <Surface className="flex w-full flex-col items-center gap-6 p-6 text-center sm:p-8">
-                    <div className="flex flex-col items-center gap-1">
-                        <Eyebrow as="h2">¿Cuántos jugáis?</Eyebrow>
-                        <p className="text-sm text-gray-400">
-                            Repartiremos un secreto para cada uno.
-                        </p>
-                    </div>
-
-                    <div className="flex items-center gap-6">
-                        <IconButton
-                            aria-label="Menos jugadores"
-                            onPress={dec}
-                            isDisabled={count <= minPlayers}
-                        >
-                            <BiMinus size={22} />
-                        </IconButton>
-                        <span className="w-16 font-mono text-5xl font-bold tabular-nums text-white">
-                            {count}
-                        </span>
-                        <IconButton
-                            aria-label="Más jugadores"
-                            onPress={inc}
-                            isDisabled={count >= maxPlayers}
-                        >
-                            <BiPlus size={22} />
-                        </IconButton>
-                    </div>
+                    <Stepper
+                        size="lg"
+                        value={count}
+                        min={minPlayers}
+                        max={maxPlayers}
+                        onChange={setCount}
+                        label="¿Cuántos jugáis?"
+                        hint="Repartiremos un secreto para cada uno."
+                    />
 
                     <span className="text-xs text-gray-500">
                         entre {minPlayers} y {maxPlayers}
                     </span>
 
-                    <Button
-                        variant="accent"
-                        accentClass={acc.solidButton}
-                        fullWidth
-                        onPress={() => startRound(count, hostPlays)}
-                    >
-                        Abrir sala
-                    </Button>
+                    <div className="flex w-full flex-col gap-2">
+                        <Button
+                            variant="accent"
+                            accentClass={acc.solidButton}
+                            fullWidth
+                            onPress={() => startRound(count, hostPlays)}
+                        >
+                            Abrir sala
+                        </Button>
+                        {edit}
+                        {summary && <p className="line-clamp-2 text-xs text-gray-400">{summary}</p>}
+                    </div>
                 </Surface>
             </ScreenBody>
         </Screen>

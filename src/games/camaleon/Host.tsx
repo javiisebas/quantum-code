@@ -13,7 +13,7 @@ export function CamaleonHost() {
     return (
         <PerPlayerHost
             game={camaleonManifest.id}
-            build={buildCamaleon}
+            build={({ count }) => buildCamaleon(count)}
             project={projectCamaleon}
             card={(view, actions) => <CamaleonCard view={view} actions={actions} />}
         />

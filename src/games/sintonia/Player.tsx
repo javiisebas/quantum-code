@@ -1,6 +1,7 @@
 'use client';
 
-import { useLiveState, usePrivateState, useSubmitInput } from '@/platform/room/use-live-room';
+import { feedback } from '@/platform/feedback';
+import { usePrivateState, useSubmitInput } from '@/platform/room/use-live-room';
 import { Button } from '@/platform/ui/Button';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { RankCard } from '@/platform/ui/Podium';
@@ -9,9 +10,10 @@ import { ClassnameHelper } from '@/platform/util/classnames';
 import { FormEvent, ReactNode, useState } from 'react';
 import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
+import { useCue } from '../_shared/live/use-cue';
+import { useGameState } from '../_shared/live/use-game-state';
 import { Dial, Needle, Poles } from './Dial';
 import {
-    bucketOf,
     guessersOf,
     MAX_CLUE_LENGTH,
     otherTeam,
@@ -25,7 +27,8 @@ import {
 } from './domain';
 import { acc, listNames, NEEDLE, NEEDLE_OTHER, pointsLabel, TEAM_LOOK } from './look';
 import { SINTONIA_ID, sintoniaManifest } from './manifest';
-import { ClueLine, leaders, ReadyList, Reveal, Score, TurnLabel } from './parts';
+import { Answers, ClueLine, leaders, Reveal, Score, TurnLabel } from './parts';
+import { useTimeUp } from './use-time-up';
 
 /** Sintonía phone: join + name, then this player's live view of the turn. */
 export function SintoniaPlayer({ code }: { code: number | null }) {
@@ -45,13 +48,13 @@ interface Session {
 
 function SintoniaPhone(session: Session) {
     const { code, seat, seatToken } = session;
-    const state = useLiveState<SintoniaState>({ game: SINTONIA_ID, code });
+    const state = useGameState<SintoniaState>({ game: SINTONIA_ID, code });
     // The psychic's cards and target come over the per-seat private channel, never in the public
     // state. Called unconditionally and gated by `active`, so only the psychic's phone polls.
     const secret = usePrivateState<PsychicSecret>({
         game: SINTONIA_ID,
         code,
-        round: bucketOf(state?.turn ?? 0, 'clue'),
+        round: state?.secretRound ?? 0,
         seat,
         seatToken,
         active:
@@ -85,16 +88,24 @@ export function SintoniaPhoneView({
         seat,
         seatToken,
     });
-    const send = (value: PhoneInput) => submit(bucketOf(state.turn, state.phase), value);
+    const send = (value: PhoneInput) => submit(state.inputRound, value);
 
-    if (!state.players.some((player) => player.seat === seat)) return <LateJoinCard name={name} />;
+    const inGame = state.players.some((player) => player.seat === seat);
+    const isPsychic = state.psychic.seat === seat;
+    const isMyTurn =
+        inGame &&
+        ((state.phase === 'clue' && isPsychic) ||
+            (state.phase === 'guess' && guessersOf(state).some((p) => p.seat === seat)) ||
+            (state.phase === 'bet' && state.teams[seat] === otherTeam(state.activeTeam)));
+    useCue('turn', isMyTurn, `${state.nonce}-${state.phase}`);
+
+    if (!inGame) return <LateJoinCard name={name} />;
 
     if (state.phase === 'setup') return <LiveWaiting name={name} emoji={sintoniaManifest.emoji} />;
 
     if (state.phase === 'final')
         return <FinalPhone seat={seat} state={state} controls={controls} />;
 
-    const isPsychic = state.psychic.seat === seat;
     // A secret from the previous turn may still be on its way out: never show a stale target.
     const current = secret?.nonce === state.nonce ? secret : null;
 
@@ -156,12 +167,13 @@ function PsychicPhone({
                         }
                     />
                 )}
-                <ReadyList
-                    state={state}
-                    seats={(state.phase === 'bet'
-                        ? teamMembers(state, otherTeam(state.activeTeam))
-                        : guessersOf(state)
-                    ).map((player) => player.seat)}
+                <Answers
+                    players={
+                        state.phase === 'bet'
+                            ? teamMembers(state, otherTeam(state.activeTeam))
+                            : guessersOf(state)
+                    }
+                    ready={state.ready}
                 />
             </>
         );
@@ -177,9 +189,12 @@ function PsychicPhone({
                 <div className="flex w-full flex-col gap-3">
                     {secret.options.map((option, index) => (
                         <button
-                            key={option.left}
+                            key={`${option.left}|${option.right}`}
                             type="button"
-                            onClick={() => setCard(index as 0 | 1)}
+                            onClick={() => {
+                                feedback('tap');
+                                setCard(index === 0 ? 0 : 1);
+                            }}
                             className={ClassnameHelper.join(
                                 'rounded-2xl bg-white/5 px-5 py-7 ring-1 ring-inset ring-white/15 transition hover:bg-white/10',
                                 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60',
@@ -196,6 +211,7 @@ function PsychicPhone({
 
     const give = (clue: string) => {
         setSent(true);
+        feedback('lock');
         onClue({ nonce: secret.nonce, card, clue });
     };
     const trimmed = draft.trim();
@@ -259,6 +275,7 @@ function GuesserPhone({
     const [dial, setDial] = useState(50);
     const [locked, setLocked] = useState(false);
     const [vote, setVote] = useState<Side | null>(null);
+    const timeUp = useTimeUp(state.guessEndsAt);
 
     const isTeams = state.mode === 'teams';
     const plays = !isTeams || state.teams[seat] === state.activeTeam;
@@ -277,7 +294,7 @@ function GuesserPhone({
                 <p className="text-sm text-gray-400">
                     {plays ? 'Prepárate para apuntar.' : 'Os toca apostar contra su aguja.'}
                 </p>
-                <Score state={state} />
+                <Score state={state} me={seat} />
             </>
         );
     }
@@ -292,6 +309,7 @@ function GuesserPhone({
         const tied = state.ready.length === voters.length && count('left') === count('right');
         const cast = (side: Side) => {
             setVote(side);
+            feedback('lock');
             onSend({ nonce: state.nonce, side });
         };
         return (
@@ -373,6 +391,7 @@ function GuesserPhone({
     };
     const toggle = () => {
         setLocked(!locked);
+        feedback(locked ? 'tap' : 'lock');
         onSend({ nonce: state.nonce, dial, locked: !locked });
     };
     // With one guesser the team's needle IS this one; a ghost of it would only lag behind.
@@ -403,12 +422,15 @@ function GuesserPhone({
                 {locked ? 'Cambiar mi aguja' : 'Fijar mi aguja'}
             </Button>
             {locked ? (
-                <ReadyList state={state} seats={guessersOf(state).map((player) => player.seat)} />
+                // This phone knows it has locked before the host does: don't leave it waiting.
+                <Answers players={guessersOf(state)} ready={[...state.ready, seat]} me={seat} />
             ) : (
                 <p className="text-sm text-gray-400">
-                    {showTeam
-                        ? 'Arrastra la aguja. La de puntos es la de tu equipo: la del medio.'
-                        : 'Arrastra la aguja hasta donde apunte la pista.'}
+                    {timeUp
+                        ? 'Se acabó el tiempo: fija tu aguja.'
+                        : showTeam
+                          ? 'Arrastra la aguja. La de puntos es la de tu equipo: la del medio.'
+                          : 'Arrastra la aguja hasta donde apunte la pista.'}
                 </p>
             )}
         </>
@@ -429,17 +451,20 @@ function FinalPhone({
     const rank = rankOf(board, id);
     const top = leaders(board);
     const mine = board.find((line) => line.id === id);
-    const won = rank === 1;
+    const scored = (mine?.score ?? 0) > 0;
+    const won = rank === 1 && scored;
+    useCue(won ? 'success' : 'fail', true, 'final');
     return (
         <PhoneStage>
             <RankCard
-                rank={rank}
+                // Without a point there is no place to celebrate, whoever else has none.
+                rank={scored ? rank : 0}
                 fallbackEmoji={sintoniaManifest.emoji}
                 accent={acc}
                 title={
                     won && top.length > 1
                         ? '¡Empate en lo más alto!'
-                        : !won && state.mode === 'teams'
+                        : scored && !won && state.mode === 'teams'
                           ? 'Otra vez será'
                           : undefined
                 }
@@ -447,10 +472,12 @@ function FinalPhone({
                 hint={
                     won
                         ? '¡Estáis en la misma onda!'
-                        : `Gana ${listNames(top.map((line) => line.name))} con ${pointsLabel(top[0]?.score ?? 0)}.`
+                        : top.length === 0
+                          ? 'Nadie ha puntuado. Esto pide revancha.'
+                          : `Gana ${listNames(top.map((line) => line.name))} con ${pointsLabel(top[0]?.score ?? 0)}.`
                 }
             />
-            <Score state={state} />
+            <Score state={state} me={seat} />
             {controls}
         </PhoneStage>
     );

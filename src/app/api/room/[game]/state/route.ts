@@ -1,5 +1,6 @@
 import { getServerGame } from '@/games/registry.server';
 import { parseCode } from '@/platform/room';
+import { SERVER_TIME_HEADER } from '@/platform/room/clock';
 import { readState, writeState } from '@/platform/room/live-store';
 import { verifyHost } from '@/platform/room/room-store';
 import { HOST_TOKEN_HEADER } from '@/platform/room/tokens';
@@ -13,8 +14,8 @@ import { NextResponse } from 'next/server';
  *
  * `state` is the game's own public snapshot; the server treats it as opaque JSON and only
  * guards its shape and size (the host token enforces that only the room's host writes it, so
- * per-game validation lives in the game's reducer rather than here). Phones poll GET — which
- * stays public — to render the game.
+ * per-game validation lives in the game's reducer rather than here). Phones read GET — which
+ * stays public — to render the game, and take the server's time from its header.
  */
 
 type RouteContext = { params: Promise<{ game: string }> };
@@ -37,7 +38,9 @@ export async function GET(request: Request, { params }: RouteContext) {
 
     try {
         const doc = await readState(mod.namespace, code);
-        return NextResponse.json(doc ?? null);
+        return NextResponse.json(doc ?? null, {
+            headers: { [SERVER_TIME_HEADER]: String(Date.now()) },
+        });
     } catch (error: unknown) {
         console.error(`Failed to read ${game} live state:`, error);
         return NextResponse.json({ error: 'Failed to read state' }, { status: 500 });

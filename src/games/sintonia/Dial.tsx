@@ -2,8 +2,8 @@
 
 import { ClassnameHelper } from '@/platform/util/classnames';
 import { KeyboardEvent, PointerEvent, useId, useRef } from 'react';
+import type { Spectrum } from './content';
 import { BANDS } from './domain';
-import type { Spectrum } from './spectrums';
 
 /**
  * The Sintonía instrument: a half-moon dial with a hidden target, a lid that swings open over it
@@ -148,12 +148,18 @@ export function Dial({
         : { role: 'img', 'aria-label': `Dial entre ${spectrum.left} y ${spectrum.right}` };
 
     return (
-        <div className={ClassnameHelper.join('flex w-full flex-col items-center gap-2', className)}>
+        <div
+            // Capped by height through its width: the arc and the poles stay the same size.
+            className={ClassnameHelper.join(
+                'flex w-full max-w-[82dvh] flex-col items-center gap-2',
+                className,
+            )}
+        >
             <svg
                 ref={svgRef}
                 viewBox="0 0 400 214"
                 className={ClassnameHelper.join(
-                    'max-h-[44dvh] w-full select-none',
+                    'w-full select-none',
                     onChange &&
                         'cursor-grab touch-none rounded-3xl outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white/50 active:cursor-grabbing',
                 )}
@@ -315,7 +321,7 @@ export function Dial({
 /** The two ends of the card, sitting under the ends of the arc they name. */
 export function Poles({ spectrum }: { spectrum: Spectrum }) {
     return (
-        <div className="grid w-full max-w-2xl grid-cols-2 gap-3 text-sm font-bold leading-tight sm:text-lg">
+        <div className="grid w-full grid-cols-2 gap-3 text-sm font-bold leading-tight sm:text-lg tv:text-2xl">
             <p className="text-balance text-left text-cyan-200">
                 <span aria-hidden="true">◀ </span>
                 {spectrum.left}

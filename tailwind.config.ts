@@ -15,6 +15,8 @@ const config: Config = {
     theme: {
         extend: {
             screens: {
+                /** The shared screen across a living room: type and boxes grow with the distance. */
+                tv: '1440px',
                 /**
                  * A HEIGHT breakpoint, not a width one. Every screen in the arcade is built to fit
                  * in exactly one viewport with no page scroll, so the constraint that actually

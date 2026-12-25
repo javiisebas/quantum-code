@@ -33,6 +33,18 @@ const gameLoaders: Record<string, GameLoader> = {
         Host: dynamic(() => import('./bomba/Host').then((m) => m.BombaHost)),
         Player: dynamic(() => import('./bomba/Player').then((m) => m.BombaPlayer)),
     },
+    'pista-unica': {
+        Host: dynamic(() => import('./pista-unica/Host').then((m) => m.PistaUnicaHost)),
+        Player: dynamic(() => import('./pista-unica/Player').then((m) => m.PistaUnicaPlayer)),
+    },
+    'sin-decirlo': {
+        Host: dynamic(() => import('./sin-decirlo/Host').then((m) => m.SinDecirloHost)),
+        Player: dynamic(() => import('./sin-decirlo/Player').then((m) => m.SinDecirloPlayer)),
+    },
+    garabato: {
+        Host: dynamic(() => import('./garabato/Host').then((m) => m.GarabatoHost)),
+        Player: dynamic(() => import('./garabato/Player').then((m) => m.GarabatoPlayer)),
+    },
     spyfall: {
         Host: dynamic(() => import('./spyfall/Host').then((m) => m.SpyfallHost)),
         Player: dynamic(() => import('./spyfall/Player').then((m) => m.SpyfallPlayer)),

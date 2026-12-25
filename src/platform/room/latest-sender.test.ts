@@ -73,6 +73,22 @@ describe('createLatestSender', () => {
         expect(send).toHaveBeenCalledTimes(2);
     });
 
+    it('drops what was still on its way once cleared', async () => {
+        let offline = true;
+        const landed: string[] = [];
+        const sender = createLatestSender<string>(async (value) => {
+            if (offline) throw new Error('offline');
+            landed.push(value);
+        });
+
+        sender.push('lobby');
+        await vi.advanceTimersByTimeAsync(0);
+        sender.clear();
+        offline = false;
+        await vi.runAllTimersAsync();
+        expect(landed).toEqual([]);
+    });
+
     it('stops retrying when stopped and picks up where it was when started again', async () => {
         let offline = true;
         const landed: string[] = [];

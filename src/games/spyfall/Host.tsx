@@ -13,7 +13,7 @@ export function SpyfallHost() {
     return (
         <PerPlayerHost
             game={spyfallManifest.id}
-            build={buildSpyfall}
+            build={({ count }) => buildSpyfall(count)}
             project={projectSpyfall}
             card={(view, actions) => <SpyfallCard view={view} actions={actions} />}
         />

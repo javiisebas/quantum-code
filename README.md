@@ -32,7 +32,8 @@ src/
     room/              join codes + arcade-wide code index, generic RoomStore<T>
                        (namespace+code, atomic SET-NX, seat claim), room HTTP client,
                        presence, host/player hooks
-    events/            outbound webhook seam (room lifecycle events)
+    events/            signed outbound webhooks + reportGameEvent for the host
+    feedback/          synthesised sound + vibration cues, and the mute toggle
     ui/                shared primitives (Screen, TopBar, Surface, Button, Modal…) and
                        the shared screens (HostLobby, LobbyPanel, JoinScreen, RoomShare)
     persistence/       localStorage helpers + hooks
@@ -50,8 +51,16 @@ src/
 ```
 
 The **room engine** is the reusable core: every game joins players the same way, and every game waits in the
-same `HostLobby`. **Presence** ("live" connected-player count) and an optional **outbound webhook** for room
-events (`room.created` / `game.ended`) round out the platform.
+same `HostLobby`. **Presence** ("live" connected-player count) and optional **webhooks** round out the
+platform.
+
+### Webhooks
+
+Set `QUANTUM_WEBHOOK_URL` and the arcade announces `room.created`, `game.started`, `game.ended` and
+`room.closed`: a friendly line if the address belongs to Discord or Slack, signed JSON anywhere else.
+Deliveries are retried after the response has been sent, so they never slow a game down, and they carry
+numbers only, never a player's name. Payload, headers, retries and how to verify the signature:
+[`docs/webhooks.md`](docs/webhooks.md).
 
 ### A join code is a PLATFORM identity, not a game's
 
@@ -106,12 +115,12 @@ Requires **Node 22+** and **pnpm 11+**.
 
 ```bash
 pnpm install
-cp .env.local.example .env.local   # add your Upstash credentials (optional in dev)
 pnpm dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000). Without Redis credentials the app uses an in-memory
-store (dev only), so you can play locally on a single machine.
+store (dev only), so you can play locally on a single machine. To use Redis or any other variable, put it
+in `.env.local`.
 
 ### Environment variables
 
@@ -119,7 +128,8 @@ store (dev only), so you can play locally on a single machine.
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `UPSTASH_REDIS_REST_URL`   | REST URL of your Upstash database                                                                                                                         |
 | `UPSTASH_REDIS_REST_TOKEN` | REST token of your Upstash database                                                                                                                       |
-| `QUANTUM_WEBHOOK_URL`      | _(optional)_ POST target for room lifecycle events                                                                                                        |
+| `QUANTUM_WEBHOOK_URL`      | _(optional)_ Where to announce room events; several addresses separated by commas. A secret: never log it                                                 |
+| `QUANTUM_WEBHOOK_SECRET`   | _(optional)_ Signs every delivery with HMAC-SHA256 ([how to verify](docs/webhooks.md))                                                                    |
 | `NEXT_PUBLIC_SITE_URL`     | _(optional)_ Overrides the base URL used for OG/canonical metadata. On Vercel this defaults to the production domain — set it only behind a custom domain |
 
 ## Scripts

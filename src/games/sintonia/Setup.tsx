@@ -13,20 +13,22 @@ import {
     Mode,
     otherTeam,
     randomTeams,
+    Rules,
     soloRounds,
     Team,
     teamsAreValid,
-    WINNING_SCORE,
 } from './domain';
 import { acc, TEAM_LOOK } from './look';
 
 /** Before the first turn: how this table wants to play, and who is with whom. */
 export function Setup({
     players,
+    rules,
     previousTeams,
     onStart,
 }: {
     players: LivePlayer[];
+    rules: Rules;
     /** A rematch keeps the teams it had. */
     previousTeams: Record<number, Team>;
     onStart: (mode: Mode, teams: Record<number, Team>) => void;
@@ -43,14 +45,14 @@ export function Setup({
             id: 'teams',
             title: 'Por equipos',
             text: teamsAllowed
-                ? `Una aguja por equipo y el rival apuesta. A ${WINNING_SCORE} puntos.`
+                ? `Una aguja por equipo y el rival apuesta. A ${rules.winningScore} puntos.`
                 : 'Hacen falta 4 jugadores.',
             disabled: !teamsAllowed,
         },
         {
             id: 'solo',
             title: 'Cada uno a lo suyo',
-            text: `Todos apuntáis en secreto. ${soloRounds(players.length)} rondas.`,
+            text: `Todos apuntáis en secreto. ${soloRounds(players.length, rules.roundsPerPlayer)} rondas.`,
         },
     ];
 

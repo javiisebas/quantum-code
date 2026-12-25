@@ -1,4 +1,5 @@
 import { Redis } from '@upstash/redis';
+import { emitRoomSignal } from './signal-bus';
 
 /**
  * Server-side persistence for LIVE, phase-based games (Chispas, Sintonía…), the layer
@@ -20,8 +21,8 @@ import { Redis } from '@upstash/redis';
  *      to fold answers/votes/roster into the next state. A round is any host-chosen bucket
  *      id (e.g. `0` for the name roster, `1..n` for game rounds, or a phase-scoped id).
  *
- * Transport is the same short-interval polling as presence — deliberately behind these
- * functions so it can move to SSE/pub-sub later without any game screen changing.
+ * Every write is announced on the room's signal channel AFTER it is stored, so whoever reads on
+ * hearing it finds the new value. The announcement says what changed and never of which seat.
  *
  * Backends mirror `room-store` exactly: Upstash Redis when creds exist, else an in-memory
  * Map fallback OUTSIDE production (throws in production with no creds).
@@ -273,21 +274,30 @@ export const readState = <S>(namespace: string, code: number): Promise<StateDoc<
     getBackend().readState<S>(namespace, code);
 
 /** Publish the room's public live state (host-authoritative; last write wins). */
-export const writeState = <S>(namespace: string, code: number, doc: StateDoc<S>): Promise<void> =>
-    getBackend().writeState<S>(namespace, code, doc);
+export const writeState = async <S>(
+    namespace: string,
+    code: number,
+    doc: StateDoc<S>,
+): Promise<void> => {
+    await getBackend().writeState<S>(namespace, code, doc);
+    emitRoomSignal(namespace, code, { type: 'state', rev: doc.rev });
+};
 
 /** Drop the room's public live state (best-effort teardown; inputs expire via TTL). */
 export const clearState = (namespace: string, code: number): Promise<void> =>
     getBackend().clearState(namespace, code);
 
 /** Write one seat's input for a round (race-free: each seat owns its own hash field). */
-export const putInput = <V>(
+export const putInput = async <V>(
     namespace: string,
     code: number,
     round: number,
     seat: number,
     value: V,
-): Promise<void> => getBackend().putInput<V>(namespace, code, round, seat, value);
+): Promise<void> => {
+    await getBackend().putInput<V>(namespace, code, round, seat, value);
+    emitRoomSignal(namespace, code, { type: 'inputs' });
+};
 
 /** Read every seat's input for a round as `{ [seat]: value }`. */
 export const readInputs = <V>(
@@ -297,13 +307,16 @@ export const readInputs = <V>(
 ): Promise<Record<number, V>> => getBackend().readInputs<V>(namespace, code, round);
 
 /** Write one seat's PRIVATE value for a round (host-authored; read back only by that seat). */
-export const putPrivate = <V>(
+export const putPrivate = async <V>(
     namespace: string,
     code: number,
     round: number,
     seat: number,
     value: V,
-): Promise<void> => getBackend().putPrivate<V>(namespace, code, round, seat, value);
+): Promise<void> => {
+    await getBackend().putPrivate<V>(namespace, code, round, seat, value);
+    emitRoomSignal(namespace, code, { type: 'private' });
+};
 
 /** Read one seat's private value for a round, or null when the host hasn't written one. */
 export const readPrivate = <V>(

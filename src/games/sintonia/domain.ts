@@ -14,8 +14,9 @@
  * as a `Deal` and every rule can be tested without a component.
  */
 
-import type { LivePlayer } from '../_shared/live/live-session';
-import { SPECTRUMS, type Spectrum } from './spectrums';
+import { isLivePlayer, type LivePlayer } from '../_shared/live/live-session';
+import type { Spectrum } from './content';
+import { AUTO, OFF, SETTING } from './manifest';
 
 export type Mode = 'solo' | 'teams';
 export type Team = 0 | 1;
@@ -29,12 +30,32 @@ export const BANDS = [
     { points: 2, half: 15 },
 ] as const;
 
-/** A team wins on reaching this. */
-export const WINNING_SCORE = 10;
 export const MIN_TEAM_SIZE = 2;
 export const MAX_CLUE_LENGTH = 40;
 
 export const otherTeam = (team: Team): Team => (team === 0 ? 1 : 0);
+
+/** How this table chose to play. Travels inside the game, so a reload cannot change it. */
+export interface Rules {
+    /** A team wins on reaching this. */
+    winningScore: number;
+    /** `solo`: times each player is the psychic. Null = depends on how many are playing. */
+    roundsPerPlayer: number | null;
+    /** Time to aim, or 0 for no limit. Running out hurries people; it never closes the turn. */
+    guessSeconds: number;
+}
+
+export const DEFAULT_RULES: Rules = { winningScore: 10, roundsPerPlayer: null, guessSeconds: 0 };
+
+export const rulesFrom = (settings: { choice: (id: string) => string }): Rules => {
+    const rounds = settings.choice(SETTING.soloRounds);
+    const timer = settings.choice(SETTING.guessTimer);
+    return {
+        winningScore: Number(settings.choice(SETTING.winningScore)),
+        roundsPerPlayer: rounds === AUTO ? null : Number(rounds),
+        guessSeconds: timer === OFF ? 0 : Number(timer),
+    };
+};
 
 /** The random part of a turn, rolled by the host and handed to the reducer. */
 export interface Deal {
@@ -66,9 +87,10 @@ export interface TurnResult {
 export interface Game {
     phase: Phase;
     mode: Mode;
+    rules: Rules;
     players: LivePlayer[];
     teams: Record<number, Team>;
-    /** Never resets while the room lives: it names the input buckets. */
+    /** Never resets within a session, not even on a rematch: it names the input buckets. */
     turn: number;
     /** 1-based within the current game. */
     round: number;
@@ -79,6 +101,8 @@ export interface Game {
     teamTurns: [number, number];
     spectrum: Spectrum | null;
     clue: string;
+    /** When the time to aim runs out, in `serverNow()` time. */
+    guessEndsAt: number | null;
     dials: Record<number, number>;
     result: TurnResult | null;
     /** By seat in `solo`; by team (0/1) in `teams`. */
@@ -89,16 +113,17 @@ export interface Game {
 
 export type Action =
     | { type: 'start'; mode: Mode; teams: Record<number, Team>; deal: Deal }
-    | { type: 'clue'; card: 0 | 1; clue: string }
+    | { type: 'clue'; card: 0 | 1; clue: string; now: number }
     | { type: 'closeGuess'; dials: Record<number, number> }
     | { type: 'closeBet'; side: Side | null }
     | { type: 'next'; deal: Deal }
     | { type: 'skip'; deal: Deal }
     | { type: 'restart' };
 
-export const createGame = (players: LivePlayer[]): Game => ({
+export const createGame = (players: LivePlayer[], rules: Rules = DEFAULT_RULES): Game => ({
     phase: 'setup',
     mode: 'solo',
+    rules,
     players,
     teams: {},
     turn: 0,
@@ -109,6 +134,7 @@ export const createGame = (players: LivePlayer[]): Game => ({
     teamTurns: [0, 0],
     spectrum: null,
     clue: '',
+    guessEndsAt: null,
     dials: {},
     result: null,
     scores: {},
@@ -141,9 +167,12 @@ export const guessersOf = (
             (game.mode === 'solo' || game.teams[player.seat] === game.activeTeam),
     );
 
-/** Small tables go round twice; otherwise the game is over before anyone warms up. */
-export const soloRounds = (playerCount: number): number =>
-    playerCount <= 4 ? playerCount * 2 : playerCount;
+/** On auto, small tables go round twice: otherwise it is over before anyone warms up. */
+export const soloRounds = (playerCount: number, perPlayer: number | null): number =>
+    playerCount * (perPlayer ?? (playerCount <= 4 ? 2 : 1));
+
+const roundsOf = (game: Pick<Game, 'players' | 'rules'>): number =>
+    soloRounds(game.players.length, game.rules.roundsPerPlayer);
 
 /** The bet that stands: the majority side, or null while there is none or it is tied. */
 export const resolveBet = (votes: Side[]): Side | null => {
@@ -208,7 +237,7 @@ const revealTeams = (game: Game, target: number, bet: Side | null): Game => {
                 points === 4 &&
                 game.suddenDeath === null &&
                 scores[game.activeTeam] < scores[rivals] &&
-                scores[rivals] < WINNING_SCORE,
+                scores[rivals] < game.rules.winningScore,
         },
     };
 };
@@ -236,6 +265,7 @@ const dealTurn = (game: Game, deal: Deal, team: Team): Game => {
         teamTurns,
         spectrum: null,
         clue: '',
+        guessEndsAt: null,
         dials: {},
         result: null,
     };
@@ -243,11 +273,11 @@ const dealTurn = (game: Game, deal: Deal, team: Team): Game => {
 
 /**
  * What follows a finished turn, or null when the game is over. In `teams`: a comeback replays the
- * same team; reaching ten ends it unless tied, and a tie is settled by one turn each, repeated.
+ * same team; reaching the winning score ends it unless tied, and a tie is settled by one turn each, repeated.
  */
 const afterTurn = (game: Game): { team: Team; suddenDeath: number | null } | null => {
     if (game.mode === 'solo') {
-        return game.round < soloRounds(game.players.length) ? { team: 0, suddenDeath: null } : null;
+        return game.round < roundsOf(game) ? { team: 0, suddenDeath: null } : null;
     }
     const rivals = otherTeam(game.activeTeam);
     if (game.result?.comeback) return { team: game.activeTeam, suddenDeath: null };
@@ -255,7 +285,7 @@ const afterTurn = (game: Game): { team: Team; suddenDeath: number | null } | nul
         return { team: rivals, suddenDeath: game.suddenDeath - 1 };
     }
     const [a, b] = [game.scores[0] ?? 0, game.scores[1] ?? 0];
-    if (Math.max(a, b) < WINNING_SCORE) return { team: rivals, suddenDeath: null };
+    if (Math.max(a, b) < game.rules.winningScore) return { team: rivals, suddenDeath: null };
     return a === b ? { team: rivals, suddenDeath: 2 } : null;
 };
 
@@ -264,7 +294,7 @@ export const reducer = (game: Game, action: Action): Game => {
         case 'start': {
             if (game.phase !== 'setup') return game;
             const base: Game = {
-                ...createGame(game.players),
+                ...createGame(game.players, game.rules),
                 turn: game.turn,
                 mode: action.mode,
                 teams: action.mode === 'teams' ? action.teams : {},
@@ -280,6 +310,10 @@ export const reducer = (game: Game, action: Action): Game => {
                 phase: 'guess',
                 spectrum: game.deal.options[action.card],
                 clue: action.clue.trim().slice(0, MAX_CLUE_LENGTH),
+                guessEndsAt:
+                    game.rules.guessSeconds > 0
+                        ? action.now + game.rules.guessSeconds * 1_000
+                        : null,
             };
         case 'closeGuess':
             if (game.phase !== 'guess' || !game.deal) return game;
@@ -302,22 +336,21 @@ export const reducer = (game: Game, action: Action): Game => {
                 return dealTurn({ ...game, round: game.round - 1 }, action.deal, game.activeTeam);
             }
             const skipped = dealTurn(game, action.deal, 0);
-            return game.round < soloRounds(game.players.length)
-                ? skipped
-                : { ...game, phase: 'final' };
+            return game.round < roundsOf(game) ? skipped : { ...game, phase: 'final' };
         }
         case 'restart':
-            return { ...createGame(game.players), turn: game.turn, teams: game.teams };
+            return {
+                ...createGame(game.players, game.rules),
+                turn: game.turn,
+                teams: game.teams,
+            };
     }
 };
 
 /* ------------------------------------------------------------------ wire format */
 
-/**
- * Input buckets: three per turn. Round 0 is the roster, and `turn` starts at 1, so they never
- * collide with it.
- */
-export const bucketOf = (turn: number, phase: Phase): number =>
+/** Steps of a session, three per turn: what `session.bucket` turns into an input channel. */
+export const stepOf = (turn: number, phase: Phase): number =>
     turn * 3 + (phase === 'guess' ? 1 : phase === 'bet' ? 2 : 0);
 
 export interface ClueInput {
@@ -372,6 +405,13 @@ export interface SintoniaState {
     round: number;
     /** Null in `teams`, which is played to a score and not to a number of rounds. */
     totalRounds: number | null;
+    winningScore: number;
+    /** Where phones send what this phase asks of them. */
+    inputRound: number;
+    /** Where the psychic's phone finds this turn's secret. */
+    secretRound: number;
+    guessEndsAt: number | null;
+    guessSeconds: number;
     nonce: string;
     psychic: LivePlayer;
     activeTeam: Team;
@@ -414,6 +454,133 @@ export const rankOf = (board: Standing[], id: number): number => {
     return mine ? board.filter((line) => line.score > mine.score).length + 1 : 0;
 };
 
+/* ------------------------------------------------------------------ after a reload */
+
+const PHASES: readonly Phase[] = ['setup', 'clue', 'guess', 'bet', 'reveal', 'final'];
+
+const isPhase = (value: unknown): value is Phase => PHASES.some((phase) => phase === value);
+const isTeam = (value: unknown): value is Team => value === 0 || value === 1;
+const isCount = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
+const isDial = (value: unknown): value is number =>
+    typeof value === 'number' && value >= 0 && value <= 100;
+
+/** `{ [seat or team]: V }`, or null when any entry is off. */
+const readRecord = <V>(
+    value: unknown,
+    accepts: (entry: unknown) => entry is V,
+): Record<number, V> | null => {
+    if (!isRecord(value)) return null;
+    const out: Record<number, V> = {};
+    for (const [key, entry] of Object.entries(value)) {
+        if (!isCount(Number(key)) || !accepts(entry)) return null;
+        out[Number(key)] = entry;
+    }
+    return out;
+};
+
+const readSpectrum = (value: unknown): Spectrum | null =>
+    isRecord(value) &&
+    typeof value.left === 'string' &&
+    value.left.length > 0 &&
+    typeof value.right === 'string' &&
+    value.right.length > 0
+        ? { left: value.left, right: value.right }
+        : null;
+
+const readDeal = (value: unknown): Deal | null => {
+    if (!isRecord(value) || !Array.isArray(value.options) || value.options.length !== 2) {
+        return null;
+    }
+    const first = readSpectrum(value.options[0]);
+    const second = readSpectrum(value.options[1]);
+    return first && second && typeof value.nonce === 'string' && value.nonce && isDial(value.target)
+        ? { nonce: value.nonce, options: [first, second], target: value.target }
+        : null;
+};
+
+const readRules = (value: unknown): Rules | null =>
+    isRecord(value) &&
+    isCount(value.winningScore) &&
+    value.winningScore > 0 &&
+    (value.roundsPerPlayer === null ||
+        (isCount(value.roundsPerPlayer) && value.roundsPerPlayer > 0)) &&
+    isCount(value.guessSeconds)
+        ? {
+              winningScore: value.winningScore,
+              roundsPerPlayer: value.roundsPerPlayer,
+              guessSeconds: value.guessSeconds,
+          }
+        : null;
+
+const readResult = (value: unknown): TurnResult | null => {
+    if (!isRecord(value)) return null;
+    const dials = readRecord(value.dials, isDial);
+    const gained = readRecord(value.gained, isCount);
+    const { teamDial, bet } = value;
+    if (!dials || !gained) return null;
+    if (teamDial !== null && !isDial(teamDial)) return null;
+    if (bet !== null && bet !== 'left' && bet !== 'right') return null;
+    return { dials, gained, teamDial, bet, comeback: value.comeback === true };
+};
+
+/**
+ * Rebuild a game from this device's storage, or null if any of it doesn't add up: starting again
+ * is a nuisance, but a screen that crashes on every reload is worse.
+ */
+export const reviveGame = (raw: unknown): Game | null => {
+    if (!isRecord(raw) || !isPhase(raw.phase)) return null;
+    const { phase, mode, players, turn, round, activeTeam, teamTurns, suddenDeath } = raw;
+    if (mode !== 'solo' && mode !== 'teams') return null;
+    if (!Array.isArray(players) || players.length === 0 || !players.every(isLivePlayer)) {
+        return null;
+    }
+    const psychicSeat = isRecord(raw.psychic) ? raw.psychic.seat : null;
+    const psychic = players.find((player) => player.seat === psychicSeat);
+    const rules = readRules(raw.rules);
+    const teams = readRecord(raw.teams, isTeam);
+    const scores = readRecord(raw.scores, isCount);
+    const dials = readRecord(raw.dials, isDial);
+    if (!psychic || !rules || !teams || !scores || !dials) return null;
+    if (!isCount(turn) || !isCount(round) || !isTeam(activeTeam)) return null;
+    if (!Array.isArray(teamTurns) || teamTurns.length !== 2) return null;
+    const [first, second]: unknown[] = teamTurns;
+    if (!isCount(first) || !isCount(second)) return null;
+    if (suddenDeath !== null && suddenDeath !== 1 && suddenDeath !== 2) return null;
+    if (raw.guessEndsAt !== null && typeof raw.guessEndsAt !== 'number') return null;
+    if (typeof raw.clue !== 'string') return null;
+
+    const deal = readDeal(raw.deal);
+    const spectrum = readSpectrum(raw.spectrum);
+    const result = readResult(raw.result);
+    // What each phase can't do without.
+    if (phase !== 'setup' && mode === 'teams' && !teamsAreValid(players, teams)) return null;
+    if (phase === 'bet' && mode !== 'teams') return null;
+    if (phase !== 'setup' && !deal) return null;
+    if ((phase === 'guess' || phase === 'bet' || phase === 'reveal') && !spectrum) return null;
+    if (phase === 'reveal' && !result) return null;
+
+    return {
+        phase,
+        mode,
+        rules,
+        players,
+        teams,
+        turn,
+        round,
+        deal,
+        psychic,
+        activeTeam,
+        teamTurns: [first, second],
+        spectrum,
+        clue: raw.clue,
+        guessEndsAt: raw.guessEndsAt,
+        dials,
+        result,
+        scores,
+        suddenDeath,
+    };
+};
+
 /* ------------------------------------------------------------------ dice */
 
 const shuffle = <T>(items: readonly T[]): T[] => {
@@ -435,17 +602,9 @@ export const randomTeams = (players: LivePlayer[]): Record<number, Team> =>
  */
 export const randomTarget = (): number => 4 + Math.floor(Math.random() * 93);
 
-/** Deals turns without repeating a card until the whole deck has been seen. */
-export const createDealer = (): (() => Deal) => {
-    let deck: Spectrum[] = [];
-    return () => {
-        // Both cards from the same shuffle, or a fresh one could offer the same card twice.
-        if (deck.length < 2) deck = shuffle(SPECTRUMS);
-        const [first, second] = deck.splice(-2);
-        return {
-            nonce: Math.random().toString(36).slice(2, 10),
-            options: [first, second],
-            target: randomTarget(),
-        };
-    };
-};
+/** A turn's dice, over the two cards the deck has just given. */
+export const rollDeal = ([first, second]: Spectrum[]): Deal => ({
+    nonce: Math.random().toString(36).slice(2, 10),
+    options: [first, second],
+    target: randomTarget(),
+});

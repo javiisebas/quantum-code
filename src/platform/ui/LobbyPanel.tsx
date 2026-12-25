@@ -2,8 +2,8 @@
 
 import { Chip } from '@/platform/ui/Chip';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
+import { PlayerAvatar } from '@/platform/ui/PlayerAvatar';
 import { Surface } from '@/platform/ui/Surface';
-import { ClassnameHelper } from '@/platform/util/classnames';
 import { ReactNode } from 'react';
 
 /**
@@ -100,15 +100,7 @@ export function LobbyPanel({
                             <span className="w-4 shrink-0 text-center font-mono text-xs tabular-nums text-gray-500">
                                 {index + 1}
                             </span>
-                            <span
-                                aria-hidden="true"
-                                className={ClassnameHelper.join(
-                                    'flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-bold uppercase short:size-7',
-                                    accentChip ?? 'bg-white/10 text-gray-200',
-                                )}
-                            >
-                                {name.slice(0, 1)}
-                            </span>
+                            <PlayerAvatar name={name} className={accentChip} />
                             <span className="min-w-0 flex-1 truncate font-semibold text-white">
                                 {name}
                             </span>

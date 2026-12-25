@@ -1,57 +1,64 @@
 'use client';
 
-import { Button } from '@/platform/ui/Button';
-import type { SintoniaEngine } from './use-sintonia-engine';
+import { HostActions } from '../_shared/live/HostActions';
 import { acc } from './look';
+import type { SintoniaEngine } from './use-sintonia-engine';
+import { useTimeUp } from './use-time-up';
 
 /**
- * The host's one button for each moment. It is the same whether this device is showing the board
- * or the host's own player view, which is why it is not part of either.
+ * What the host can do at each moment. It is the same whether this device is showing the board or
+ * the host's own player view, which is why it is not part of either.
  */
 export function HostControls({ engine }: { engine: SintoniaEngine }) {
-    const { state } = engine;
+    const { state, canForce } = engine;
+    const timeUp = useTimeUp(state.guessEndsAt);
     switch (state.phase) {
         case 'clue':
             return (
-                <Button variant="secondary" size="md" onPress={engine.skip}>
-                    Saltar a {state.psychic.name}
-                </Button>
+                <HostActions
+                    secondary={[{ label: `Saltar a ${state.psychic.name}`, onPress: engine.skip }]}
+                />
             );
         case 'guess':
         case 'bet':
             return (
-                <Button
-                    variant="secondary"
-                    size="md"
-                    isDisabled={!engine.canForce}
-                    onPress={engine.force}
-                >
-                    No esperar más
-                </Button>
+                <HostActions
+                    secondary={[
+                        {
+                            label: !canForce
+                                ? 'Esperando la primera aguja'
+                                : timeUp
+                                  ? '¡Tiempo! Cerrar ya'
+                                  : 'No esperar más',
+                            onPress: engine.force,
+                            isDisabled: !canForce,
+                        },
+                    ]}
+                />
             );
         case 'reveal':
             return (
-                <Button
-                    variant="accent"
-                    accentClass={acc.solidButton}
-                    className="min-w-56"
-                    onPress={engine.next}
-                >
-                    {state.totalRounds !== null && state.round >= state.totalRounds
-                        ? 'Ver el resultado final'
-                        : 'Siguiente turno'}
-                </Button>
+                <HostActions
+                    primary={{
+                        label:
+                            state.totalRounds !== null && state.round >= state.totalRounds
+                                ? 'Ver el resultado final'
+                                : 'Siguiente turno',
+                        onPress: engine.next,
+                        accentClass: acc.solidButton,
+                    }}
+                />
             );
         case 'final':
             return (
-                <Button
-                    variant="accent"
-                    accentClass={acc.solidButton}
-                    className="min-w-56"
-                    onPress={engine.restart}
-                >
-                    Jugar otra vez
-                </Button>
+                <HostActions
+                    primary={{
+                        label: 'Jugar otra vez',
+                        onPress: engine.restart,
+                        accentClass: acc.solidButton,
+                    }}
+                    secondary={[{ label: 'Cambiar jugadores u opciones', onPress: engine.toLobby }]}
+                />
             );
         default:
             return null;

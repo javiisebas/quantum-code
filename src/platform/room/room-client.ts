@@ -7,6 +7,7 @@
  * get-then-create race.
  */
 
+import { RoomAuthError } from './live-client';
 import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER, type RoomCreation, type SeatClaim } from './tokens';
 
 const roomUrl = (game: string, code: number): string =>
@@ -16,6 +17,7 @@ const roomUrl = (game: string, code: number): string =>
  * GET the payload for a code, or null when none exists yet. For per-player-secret games, pass
  * this device's `seat` + `seatToken`: the server then returns ONLY this seat's projected slice
  * (never the whole payload). Shared/live games ignore them and return the full payload.
+ * Throws `RoomAuthError` when the seat is not this device's any more.
  */
 export const fetchRoom = async <T>(
     game: string,
@@ -28,6 +30,9 @@ export const fetchRoom = async <T>(
         url,
         seatToken ? { headers: { [SEAT_TOKEN_HEADER]: seatToken } } : undefined,
     );
+    if (response.status === 401) {
+        throw new RoomAuthError('Seat token rejected');
+    }
     if (!response.ok) {
         throw new Error(`Failed to fetch room: ${response.statusText}`);
     }

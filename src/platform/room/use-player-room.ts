@@ -1,7 +1,9 @@
 'use client';
 
 import { LocalStorageHelper } from '@/platform/persistence/local-storage';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { RoomAuthError } from './live-client';
+import { onRoomClosed } from './room-connections';
 import { claimSeat as apiClaimSeat, fetchRoom } from './room-client';
 import type { SeatClaim } from './tokens';
 
@@ -18,6 +20,10 @@ import type { SeatClaim } from './tokens';
  *
  * The seat token rides the exact same localStorage entry as the seat number, so its lifecycle
  * is unchanged: clearing storage forfeits both and re-claims a fresh seat, exactly as before.
+ *
+ * A stored seat dies with its room: when the host re-creates it under the same code, the token
+ * names nobody. A sealed room says so on the first read, and a fresh seat is claimed here. A live
+ * game only finds out when it submits something, and calls `releaseSeat`.
  */
 export interface PlayerRoom<T> {
     status: 'loading' | 'empty' | 'ready';
@@ -26,6 +32,10 @@ export interface PlayerRoom<T> {
     seat: number | null;
     /** The token proving ownership of `seat`; null for shared-secret games. */
     seatToken: string | null;
+    /** The server rejected this seat (`RoomAuthError`): forget it and claim another. */
+    releaseSeat: () => void;
+    /** The host closed the room while this phone was in it. */
+    closed: boolean;
 }
 
 /**
@@ -43,6 +53,17 @@ export const isSeatClaim = (value: unknown): value is SeatClaim =>
     typeof (value as SeatClaim).token === 'string' &&
     (value as SeatClaim).token.length > 0;
 
+/** This device's seat: the one it already had, or a new one that it remembers. */
+const takeSeat = async (game: string, code: number): Promise<SeatClaim> => {
+    const key = seatStorageKey(game, code);
+    const stored = LocalStorageHelper.getLocalStorageItem<unknown>(key);
+    // A stale pre-token entry does not count as a claim.
+    if (isSeatClaim(stored)) return stored;
+    const claim = await apiClaimSeat(game, code);
+    LocalStorageHelper.setLocalStorageItem(key, claim);
+    return claim;
+};
+
 export function usePlayerRoom<T>({
     game,
     code,
@@ -58,6 +79,14 @@ export function usePlayerRoom<T>({
     const [payload, setPayload] = useState<T | null>(null);
     const [seat, setSeat] = useState<number | null>(null);
     const [seatToken, setSeatToken] = useState<string | null>(null);
+    const [attempt, setAttempt] = useState(0);
+    const [closed, setClosed] = useState(false);
+
+    const releaseSeat = useCallback(() => {
+        if (code === null) return;
+        LocalStorageHelper.removeLocalStorageItem(seatStorageKey(game, code));
+        setAttempt((current) => current + 1);
+    }, [game, code]);
 
     useEffect(() => {
         if (code === null) {
@@ -76,21 +105,18 @@ export function usePlayerRoom<T>({
                 // Claim (or restore) the seat FIRST, so the room read can be seat-scoped: a
                 // per-player game then returns only THIS seat's projected slice (gated by its
                 // token) instead of the whole payload. Shared games (no seat) read the full room.
-                let claim: SeatClaim | null = null;
-                if (withSeat) {
-                    const key = seatStorageKey(game, code);
-                    const stored = LocalStorageHelper.getLocalStorageItem<unknown>(key);
-                    if (isSeatClaim(stored)) {
-                        claim = stored;
-                    } else {
-                        // No claim yet (or a stale pre-token entry) — claim a fresh seat+token.
-                        claim = await apiClaimSeat(game, code);
-                        LocalStorageHelper.setLocalStorageItem(key, claim);
-                    }
-                    if (cancelled) return;
-                }
+                let claim = withSeat ? await takeSeat(game, code) : null;
+                if (cancelled) return;
 
-                const data = await fetchRoom<T>(game, code, claim?.seat, claim?.token);
+                let data: T | null;
+                try {
+                    data = await fetchRoom<T>(game, code, claim?.seat, claim?.token);
+                } catch (error: unknown) {
+                    if (!claim || cancelled || !(error instanceof RoomAuthError)) throw error;
+                    LocalStorageHelper.removeLocalStorageItem(seatStorageKey(game, code));
+                    claim = await takeSeat(game, code);
+                    data = await fetchRoom<T>(game, code, claim.seat, claim.token);
+                }
                 if (cancelled) return;
                 if (!data) {
                     setStatus('empty');
@@ -109,7 +135,17 @@ export function usePlayerRoom<T>({
         return () => {
             cancelled = true;
         };
-    }, [game, code, withSeat]);
+    }, [game, code, withSeat, attempt]);
 
-    return { status, payload, seat, seatToken };
+    useEffect(() => {
+        setClosed(false);
+        if (code === null) return;
+        return onRoomClosed(game, code, () => {
+            LocalStorageHelper.removeLocalStorageItem(seatStorageKey(game, code));
+            setClosed(true);
+            setStatus('empty');
+        });
+    }, [game, code]);
+
+    return { status, closed, payload, seat, seatToken, releaseSeat };
 }

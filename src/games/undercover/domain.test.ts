@@ -1,102 +1,147 @@
-import { describe, it, expect } from 'vitest';
-import { buildUndercover, projectUndercover, WORD_PAIRS } from './domain';
+import { describe, expect, it } from 'vitest';
+import {
+    buildUndercover,
+    MAX_WORD_LENGTH,
+    planInfiltrators,
+    projectUndercover,
+    type WordPair,
+} from './domain';
+import { undercoverManifest, validateUndercoverPayload } from './manifest';
 
-/** Expected number of impostors for a given player count. */
-const expectedUndercovers = (count: number): number => (count < 7 ? 1 : 2);
+const pair: WordPair = ['Gato', 'Tigre'];
+const tables = Array.from(
+    { length: undercoverManifest.maxPlayers - undercoverManifest.minPlayers + 1 },
+    (_, i) => undercoverManifest.minPlayers + i,
+);
+
+describe('planInfiltrators', () => {
+    it.each([
+        [3, 1],
+        [6, 1],
+        [7, 2],
+        [12, 2],
+    ])('picks the automatic number for %i players', (count, impostors) => {
+        expect(planInfiltrators({ count })).toEqual({ impostors, mrWhite: false });
+    });
+
+    it('keeps the civilians in the majority whatever the host asks for', () => {
+        for (const count of tables) {
+            for (const impostors of ['auto', 1, 2, 3] as const) {
+                for (const mrWhite of [false, true]) {
+                    const plan = planInfiltrators({ count, impostors, mrWhite });
+                    const infiltrators = plan.impostors + (plan.mrWhite ? 1 : 0);
+                    expect(plan.impostors).toBeGreaterThanOrEqual(1);
+                    expect(count - infiltrators).toBeGreaterThan(infiltrators);
+                }
+            }
+        }
+    });
+
+    it('honours the number asked for when the table allows it', () => {
+        expect(planInfiltrators({ count: 7, impostors: 3 }).impostors).toBe(3);
+        expect(planInfiltrators({ count: 5, impostors: 3 }).impostors).toBe(2);
+        expect(planInfiltrators({ count: 12, impostors: 1 }).impostors).toBe(1);
+    });
+
+    it('only seats a Mr. White from five players up', () => {
+        expect(planInfiltrators({ count: 4, mrWhite: true }).mrWhite).toBe(false);
+        expect(planInfiltrators({ count: 5, mrWhite: true }).mrWhite).toBe(true);
+    });
+});
 
 describe('buildUndercover', () => {
-    const counts = [3, 6, 7, 12];
+    for (const count of tables) {
+        for (const mrWhite of [false, true]) {
+            it(`deals a valid room for ${count} players (Mr. White: ${mrWhite})`, () => {
+                for (let run = 0; run < 100; run++) {
+                    const room = buildUndercover({ count, pair, mrWhite });
+                    expect(validateUndercoverPayload(room)).toBe(true);
+                    expect(room.wordBySeat).toHaveLength(count);
 
-    for (const count of counts) {
-        it(`deals a valid room for ${count} players across many runs`, () => {
-            for (let run = 0; run < 200; run++) {
-                const room = buildUndercover(count);
+                    const plan = planInfiltrators({ count, mrWhite });
+                    expect(new Set(room.undercoverSeats).size).toBe(plan.impostors);
+                    expect(room.undercoverSeats).toEqual(
+                        [...room.undercoverSeats].sort((a, b) => a - b),
+                    );
+                    expect(room.mrWhiteSeat !== undefined).toBe(plan.mrWhite);
 
-                // One word per seat, all non-empty.
-                expect(room.wordBySeat).toHaveLength(count);
-                for (const word of room.wordBySeat) {
-                    expect(typeof word).toBe('string');
-                    expect(word.length).toBeGreaterThan(0);
+                    const civilians = room.wordBySeat.filter(
+                        (_, i) =>
+                            !room.undercoverSeats.includes(i + 1) && i + 1 !== room.mrWhiteSeat,
+                    );
+                    const impostors = room.undercoverSeats.map((s) => room.wordBySeat[s - 1]);
+                    expect(new Set(civilians).size).toBe(1);
+                    expect(new Set(impostors).size).toBe(1);
+                    expect([civilians[0], impostors[0]].sort()).toEqual([...pair].sort());
                 }
+            });
+        }
+    }
 
-                // Exactly the expected number of undercovers, distinct and in range.
-                expect(room.undercoverSeats).toHaveLength(expectedUndercovers(count));
-                const unique = new Set(room.undercoverSeats);
-                expect(unique.size).toBe(room.undercoverSeats.length);
-                for (const seat of room.undercoverSeats) {
-                    expect(Number.isInteger(seat)).toBe(true);
-                    expect(seat).toBeGreaterThanOrEqual(1);
-                    expect(seat).toBeLessThanOrEqual(count);
+    it('gives the civilians either side of the pair, and moves the impostor around', () => {
+        const civilianWords = new Set<string>();
+        const impostorSeats = new Set<number>();
+        for (let run = 0; run < 300; run++) {
+            const { wordBySeat, undercoverSeats } = buildUndercover({ count: 4, pair });
+            impostorSeats.add(undercoverSeats[0]);
+            for (const [i, word] of wordBySeat.entries()) {
+                if (!undercoverSeats.includes(i + 1)) civilianWords.add(word);
+            }
+        }
+        expect(civilianWords.size).toBe(2);
+        expect(impostorSeats.size).toBe(4);
+    });
+});
+
+describe('seat projection (sealing)', () => {
+    for (const count of tables) {
+        it(`never tells a phone who the impostors are for ${count} players`, () => {
+            for (let run = 0; run < 100; run++) {
+                const room = buildUndercover({ count, pair, mrWhite: true });
+                for (let seat = 1; seat <= count; seat++) {
+                    // Whole-object equality: an impostor's view has the same shape as a
+                    // civilian's, and neither carries anything else.
+                    expect(projectUndercover(room, seat)).toEqual(
+                        seat === room.mrWhiteSeat
+                            ? { kind: 'mr-white', seat }
+                            : { kind: 'word', seat, word: room.wordBySeat[seat - 1] },
+                    );
                 }
-
-                // undercoverSeats are sorted ascending.
-                const sorted = [...room.undercoverSeats].sort((a, b) => a - b);
-                expect(room.undercoverSeats).toEqual(sorted);
-
-                // The non-undercover seats all share the same civilian word.
-                const undercoverSet = new Set(room.undercoverSeats);
-                const civilianWords = room.wordBySeat.filter((_, i) => !undercoverSet.has(i + 1));
-                const civilianWord = civilianWords[0];
-                for (const word of civilianWords) {
-                    expect(word).toBe(civilianWord);
-                }
-
-                // The undercover word differs from the civilian word, and it is a real pair.
-                const undercoverWord = room.wordBySeat[room.undercoverSeats[0] - 1];
-                expect(undercoverWord).not.toBe(civilianWord);
-                for (const seat of room.undercoverSeats) {
-                    expect(room.wordBySeat[seat - 1]).toBe(undercoverWord);
-                }
-                const pair = WORD_PAIRS.find(
-                    (p) => p.civilian === civilianWord && p.undercover === undercoverWord,
-                );
-                expect(pair).toBeDefined();
+                expect(projectUndercover(room, count + 1)).toEqual({
+                    kind: 'full',
+                    seat: count + 1,
+                });
             }
         });
     }
 });
 
-describe('seat projection (sealing)', () => {
-    // Cover the 1-impostor (<7) and 2-impostor (>=7) regimes.
-    const counts = [3, 4, 5, 6, 7, 8];
+describe('validateUndercoverPayload', () => {
+    const valid = { wordBySeat: ['Gato', 'Gato', 'Tigre'], undercoverSeats: [3] };
+    const withMrWhite = { wordBySeat: ['Gato', '', 'Tigre'], undercoverSeats: [3], mrWhiteSeat: 2 };
 
-    for (const count of counts) {
-        it(`seals every seat's view so the impostor roster never leaks for ${count} players`, () => {
-            // Accumulated so the RNG is proven to move the impostors across seats.
-            const impostorSeatsSeen = new Set<number>();
+    it('accepts a round with and without a Mr. White', () => {
+        expect(validateUndercoverPayload(valid)).toBe(true);
+        expect(validateUndercoverPayload(withMrWhite)).toBe(true);
+    });
 
-            for (let run = 0; run < 200; run++) {
-                const room = buildUndercover(count);
-                for (const impostor of room.undercoverSeats) impostorSeatsSeen.add(impostor);
-
-                for (let seat = 1; seat <= count; seat++) {
-                    const view = projectUndercover(room, seat);
-                    // Cast to a record so the "must NOT be present" checks can probe
-                    // fields the discriminated union would refuse to even type.
-                    const v = view as Record<string, unknown>;
-
-                    // Every in-range seat — impostor or civilian alike — gets only a word.
-                    expect(view.kind).toBe('word');
-                    if (view.kind === 'word') {
-                        expect(view.word).toBe(room.wordBySeat[seat - 1]);
-                    }
-
-                    // THE SEAL: the impostor roster never leaves the server, and the
-                    // impostor's own view is shape-identical to a civilian's — just a
-                    // word — so a phone cannot tell whether it holds an impostor.
-                    expect('undercoverSeats' in v).toBe(false);
-                    expect(Object.keys(v).sort()).toEqual(['kind', 'seat', 'word']);
-                }
-
-                // A seat beyond the dealt table is the inert 'full' marker: no word.
-                const beyond = projectUndercover(room, count + 1);
-                const b = beyond as Record<string, unknown>;
-                expect(beyond.kind).toBe('full');
-                expect('word' in b).toBe(false);
-                expect('undercoverSeats' in b).toBe(false);
-            }
-
-            expect(impostorSeatsSeen.size).toBeGreaterThan(1);
-        });
-    }
+    it.each([
+        ['nothing', null],
+        ['no seats', { ...valid, wordBySeat: [] }],
+        ['too many seats', { ...valid, wordBySeat: Array.from({ length: 21 }, () => 'Gato') }],
+        ['a blank word', { ...valid, wordBySeat: ['Gato', '', 'Tigre'] }],
+        ['a word that is not text', { ...valid, wordBySeat: ['Gato', 4, 'Tigre'] }],
+        [
+            'a word over the limit',
+            { ...valid, wordBySeat: ['a'.repeat(MAX_WORD_LENGTH + 1), 'Gato', 'Tigre'] },
+        ],
+        ['no impostors', { ...valid, undercoverSeats: [] }],
+        ['an impostor outside the table', { ...valid, undercoverSeats: [4] }],
+        ['a Mr. White outside the table', { ...valid, mrWhiteSeat: 4 }],
+        ['a Mr. White with a word', { ...valid, mrWhiteSeat: 1 }],
+        ['a Mr. White who is also an impostor', { ...withMrWhite, undercoverSeats: [2] }],
+        ['a null Mr. White', { ...valid, mrWhiteSeat: null }],
+    ])('rejects %s', (_, payload) => {
+        expect(validateUndercoverPayload(payload)).toBe(false);
+    });
 });

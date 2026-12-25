@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, IconButton } from '@/platform/ui/Button';
+import { Button, FOCUS_RING_LIGHT, IconButton } from '@/platform/ui/Button';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { Surface } from '@/platform/ui/Surface';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -368,7 +368,11 @@ export function QrScannerOverlay({ onDetect, onClose }: QrScannerOverlayProps) {
                         paddingRight: 'calc(env(safe-area-inset-right) + 1rem)',
                     }}
                 >
-                    <IconButton aria-label="Cerrar" onPress={handleClose}>
+                    <IconButton
+                        aria-label="Cerrar"
+                        onPress={handleClose}
+                        className={FOCUS_RING_LIGHT}
+                    >
                         <BiX className="h-6 w-6" />
                     </IconButton>
                 </div>

@@ -66,7 +66,18 @@ export interface PodiumEntry {
 
 /** 🥇🥈🥉 for the podium, a plain position for everyone else. */
 const MEDALS = ['🥇', '🥈', '🥉'];
-const medalOf = (index: number): string | undefined => MEDALS[index];
+
+/** Equal scores share a place, and the next one down skips it: 1, 1, 3. */
+const placeOf = (entries: PodiumEntry[], index: number): number =>
+    entries.findIndex((entry) => entry.score === entries[index].score);
+
+/** Nobody wins a medal for a score of zero. */
+const medalFor = (entry: PodiumEntry, place: number): string | undefined =>
+    entry.score === 0 ? undefined : MEDALS[place];
+
+/** "Ana", "Ana y Bea", "Ana, Bea y Leo". */
+const joinNames = (names: string[]): string =>
+    names.length < 2 ? (names[0] ?? '—') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`;
 
 /**
  * The cascade. The champion's row lands right after the hero, then the rest fall in — capped, so
@@ -92,15 +103,16 @@ export function Podium({
     label: string;
     /** The champion's score, spelled out ("3 bombazos"). */
     caption?: ReactNode;
-    /** Who won, when it isn't simply the first entry (a tie at the top). */
+    /** Who won, when it isn't simply whoever leads `entries` (ties are already named together). */
     title?: ReactNode;
     onRestart: () => void;
     restartLabel?: string;
 }) {
-    const champion = entries[0];
+    const champions = entries.filter((_, index) => placeOf(entries, index) === 0);
+    const somebodyScored = champions.some((entry) => entry.score !== 0);
     return (
         <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-5 text-center short:gap-3">
-            <ConfettiBurst colors={accent.confetti} intensity="final" />
+            {somebodyScored && <ConfettiBurst colors={accent.confetti} intensity="final" />}
 
             {/* The hero. It arrives with a spring so the winner LANDS instead of just being there. */}
             <motion.div
@@ -126,7 +138,7 @@ export function Podium({
                         accent.text,
                     )}
                 >
-                    {title ?? champion?.name ?? '—'}
+                    {title ?? joinNames(champions.map((entry) => entry.name))}
                 </h1>
                 {/* The score as a badge, not a footnote: what the champion actually did to win. */}
                 {caption && <Chip className="mt-2">{caption}</Chip>}
@@ -140,9 +152,10 @@ export function Podium({
              */}
             <ol className="flex min-h-0 w-full max-w-md flex-1 flex-col gap-2 overflow-y-auto [justify-content:safe_center]">
                 {entries.map((entry, index) => {
-                    const isChampion = index === 0;
-                    const onPodium = index < 3;
-                    const medal = medalOf(index);
+                    const place = placeOf(entries, index);
+                    const isChampion = place === 0 && somebodyScored;
+                    const onPodium = place < 3;
+                    const medal = medalFor(entry, place);
                     return (
                         <motion.li
                             key={entry.id}
@@ -167,7 +180,7 @@ export function Podium({
                                         medal ? 'text-2xl' : 'font-mono font-bold text-gray-500',
                                     )}
                                 >
-                                    {medal ?? index + 1}
+                                    {medal ?? place + 1}
                                 </span>
                                 <span
                                     className={ClassnameHelper.join(
@@ -234,25 +247,34 @@ export function ScoreChips({
     return (
         <div className="flex shrink-0 flex-wrap justify-center gap-2">
             {entries.map((entry, index) => {
-                const medal = medalOf(index);
+                const place = placeOf(entries, index);
+                const medal = medalFor(entry, place);
                 return (
-                    <Chip key={entry.id} className={index === 0 ? accentChip : undefined}>
+                    <Chip
+                        key={entry.id}
+                        className={ClassnameHelper.join(
+                            'lg:text-sm',
+                            medal && place === 0 && accentChip,
+                        )}
+                    >
                         {/* Not decorative, so not `aria-hidden`: the rank is the whole point of
                             the glyph, and a medal announces itself ("1st place medal"). */}
                         <span
                             className={ClassnameHelper.join(
                                 'shrink-0',
-                                !medal && 'font-mono text-[10px] text-gray-500',
+                                !medal && 'font-mono text-[0.85em] text-gray-500',
                             )}
                         >
-                            {medal ?? `${index + 1}.`}
+                            {medal ?? `${place + 1}.`}
                         </span>
                         <span className="font-semibold">{entry.name}</span>
                         {/* White + bold is what separates the value from the name here — a `·`
                             would be a fifth thing to fit in a chip, and 12 of these have to wrap
                             onto one line of a TV without becoming a paragraph. */}
                         <span className="font-bold tabular-nums text-white">{entry.score}</span>
-                        {entry.unit && <span className="text-[10px] opacity-70">{entry.unit}</span>}
+                        {entry.unit && (
+                            <span className="text-[0.85em] opacity-70">{entry.unit}</span>
+                        )}
                     </Chip>
                 );
             })}

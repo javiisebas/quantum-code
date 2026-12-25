@@ -34,7 +34,7 @@ export const ConfirmModal: FC<ConfirmModalProps> = ({
     const { closeModal } = useModal();
 
     return (
-        <div>
+        <>
             <ModalHeader className="text-lg font-bold text-white">{title}</ModalHeader>
             <ModalBody>
                 <p className="text-sm leading-relaxed text-gray-300">{message}</p>
@@ -54,6 +54,6 @@ export const ConfirmModal: FC<ConfirmModalProps> = ({
                     {confirmLabel}
                 </Button>
             </ModalFooter>
-        </div>
+        </>
     );
 };

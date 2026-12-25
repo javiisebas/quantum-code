@@ -2,6 +2,8 @@
 
 import { LocalStorageHelper } from '@/platform/persistence/local-storage';
 import { useEffect, useState } from 'react';
+import { fetchPresence } from './live-client';
+import { watchChannel } from './room-connections';
 
 /**
  * Presence hooks — the client half of the room "life" layer.
@@ -9,11 +11,8 @@ import { useEffect, useState } from 'react';
  *  - `useHeartbeat` (phone side): pings the room every few seconds so the host sees
  *    this player as connected. A stable per-device id keeps reconnects/reloads from
  *    inflating the count.
- *  - `useLiveCount` (host side): polls the active-phone count so the lobby updates in
- *    near real time as players join or leave.
- *
- * Polling is deliberately behind these hooks: the transport can move to SSE/pub-sub
- * later without any screen changing.
+ *  - `useLiveCount` (host side): the active-phone count. An arrival is announced on the
+ *    room's signal channel; a departure is only found out by the poll behind it.
  */
 
 const HEARTBEAT_MS = 5_000;
@@ -63,24 +62,16 @@ export function useLiveCount({ game, code }: { game: string; code: number | null
             return;
         }
 
-        let cancelled = false;
-        const poll = async () => {
-            try {
-                const res = await fetch(`/api/room/${game}/presence?code=${code}`);
-                if (!res.ok) return;
-                const { count: c } = (await res.json()) as { count: number };
-                if (!cancelled) setCount(c);
-            } catch {
-                /* transient — keep the last known count */
-            }
-        };
-
-        void poll();
-        const timer = window.setInterval(poll, COUNT_POLL_MS);
-        return () => {
-            cancelled = true;
-            window.clearInterval(timer);
-        };
+        return watchChannel({
+            game,
+            code,
+            channel: 'presence',
+            intervalMs: COUNT_POLL_MS,
+            read: async (signal) => {
+                const next = await fetchPresence(game, code, signal);
+                if (!signal.aborted) setCount(next);
+            },
+        });
     }, [game, code]);
 
     return count;

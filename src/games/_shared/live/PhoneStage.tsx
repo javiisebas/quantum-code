@@ -1,6 +1,8 @@
 'use client';
 
 import type { GameManifest } from '@/games/types';
+import { SoundToggle } from '@/platform/feedback';
+import { ConnectionBadge } from '@/platform/ui/ConnectionBadge';
 import { HowToPlayButton } from '@/platform/ui/HowToPlay';
 import { Loading } from '@/platform/ui/Loading';
 import { Screen, ScreenBody } from '@/platform/ui/Screen';
@@ -8,6 +10,7 @@ import { Surface } from '@/platform/ui/Surface';
 import { TopBar } from '@/platform/ui/TopBar';
 import { ClassnameHelper } from '@/platform/util/classnames';
 import { createContext, ReactNode, useContext } from 'react';
+import { BackToLobbyAction } from './host-session';
 
 /**
  * The phone half of a live game: one screen, one column, always centred — and, now, the same
@@ -53,7 +56,14 @@ export function PhoneStage({ children, className }: { children: ReactNode; class
                 <TopBar
                     emoji={manifest.emoji}
                     title={manifest.name}
-                    right={<HowToPlayButton manifest={manifest} />}
+                    right={
+                        <>
+                            <ConnectionBadge />
+                            <HowToPlayButton manifest={manifest} />
+                            <SoundToggle />
+                            <BackToLobbyAction />
+                        </>
+                    }
                 />
             )}
             <ScreenBody
@@ -87,7 +97,8 @@ export function LateJoinCard({ name }: { name: string }) {
             <Surface as="section" className="w-full p-8">
                 <p className="text-lg font-semibold text-white">Hola, {name} 👋</p>
                 <p className="mt-2 text-sm text-gray-400">
-                    La partida ya ha empezado. Entrarás cuando el anfitrión empiece una nueva.
+                    La partida ya ha empezado. Entras en la próxima, o antes si el anfitrión vuelve
+                    a la sala.
                 </p>
             </Surface>
         </PhoneStage>

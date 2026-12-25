@@ -11,6 +11,8 @@ import { RoomRejectedError } from './live-client';
  */
 export interface LatestSender<T> {
     push: (value: T) => void;
+    /** Forget what has not landed yet: it is no longer true. */
+    clear: () => void;
     start: () => void;
     stop: () => void;
 }
@@ -36,6 +38,7 @@ export const createLatestSender = <T>(
 ): LatestSender<T> => {
     let waiting: { value: T } | null = null;
     let sending = false;
+    let edition = 0;
     let stopped = false;
     let failing = false;
 
@@ -52,6 +55,7 @@ export const createLatestSender = <T>(
         while (waiting && !stopped) {
             const job: { value: T } = waiting;
             waiting = null;
+            const current = edition;
             try {
                 await send(job.value);
                 report(false);
@@ -60,7 +64,7 @@ export const createLatestSender = <T>(
             } catch (error: unknown) {
                 report(true);
                 if (error instanceof RoomRejectedError) continue;
-                waiting ??= job;
+                if (current === edition) waiting ??= job;
                 await pause(wait);
                 wait = Math.min(wait * 2, MAX_RETRY_MS);
             }
@@ -72,6 +76,10 @@ export const createLatestSender = <T>(
         push: (value) => {
             waiting = { value };
             void drain();
+        },
+        clear: () => {
+            waiting = null;
+            edition += 1;
         },
         // React's StrictMode mounts, unmounts and mounts again: what was waiting must survive it.
         start: () => {

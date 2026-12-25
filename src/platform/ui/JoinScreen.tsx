@@ -32,6 +32,7 @@ import { BiQr } from 'react-icons/bi';
  */
 const MESSAGES: Record<JoinError, string> = {
     unknown: 'No hay ninguna partida con ese código. Comprueba los dígitos con el anfitrión.',
+    closed: 'El anfitrión ha cerrado la sala. Pídele el código de la nueva.',
     scan: 'Ese QR no es de una partida. Prueba a apuntar de nuevo.',
     network: 'No hemos podido conectar. Inténtalo otra vez.',
 };

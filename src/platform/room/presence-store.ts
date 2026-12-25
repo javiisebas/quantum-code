@@ -1,4 +1,5 @@
 import { Redis } from '@upstash/redis';
+import { emitRoomSignal } from './signal-bus';
 
 /**
  * Live presence for a room: how many phones are currently connected. This is the
@@ -10,8 +11,8 @@ import { Redis } from '@upstash/redis';
  * activity window, then counts what remains — so a phone that closed its tab drops out
  * within one window.
  *
- * Kept deliberately behind these two functions so the transport can later move from
- * client polling to SSE/pub-sub without any caller changing.
+ * A phone that ARRIVES is announced on the room's signal channel. One that leaves writes
+ * nothing, so only counting again finds out: the host keeps a slow poll for that.
  */
 
 const ACTIVITY_WINDOW_MS = 15_000; // a phone is "present" if seen within 15s.
@@ -25,7 +26,8 @@ const CREDENTIAL_ENV_PAIRS: readonly [string, string][] = [
 const key = (namespace: string, code: number): string => `presence:${namespace}:${code}`;
 
 interface PresenceBackend {
-    heartbeat(namespace: string, code: number, playerId: string): Promise<void>;
+    /** Returns whether this phone was not present until now. */
+    heartbeat(namespace: string, code: number, playerId: string): Promise<boolean>;
     countActive(namespace: string, code: number): Promise<number>;
 }
 
@@ -44,9 +46,11 @@ const createRedisBackend = (url: string, token: string): PresenceBackend => {
         async heartbeat(namespace, code, playerId) {
             const k = key(namespace, code);
             const now = Date.now();
-            await client.zadd(k, { score: now, member: playerId });
-            await client.expire(k, KEY_TTL_SECONDS);
+            // Pruned first, so that a phone coming back after a while counts as an arrival.
             await prune(k, now);
+            const added = await client.zadd(k, { score: now, member: playerId });
+            await client.expire(k, KEY_TTL_SECONDS);
+            return added === 1;
         },
 
         async countActive(namespace, code) {
@@ -80,7 +84,10 @@ const createMemoryBackend = (): PresenceBackend => {
     return {
         async heartbeat(namespace, code, playerId) {
             const now = Date.now();
-            live(key(namespace, code), now).set(playerId, now);
+            const present = live(key(namespace, code), now);
+            const arrived = !present.has(playerId);
+            present.set(playerId, now);
+            return arrived;
         },
         async countActive(namespace, code) {
             return live(key(namespace, code), Date.now()).size;
@@ -118,8 +125,14 @@ const getBackend = (): PresenceBackend => {
 };
 
 /** Record that `playerId` is alive in a room right now. */
-export const heartbeat = (namespace: string, code: number, playerId: string): Promise<void> =>
-    getBackend().heartbeat(namespace, code, playerId);
+export const heartbeat = async (
+    namespace: string,
+    code: number,
+    playerId: string,
+): Promise<void> => {
+    const arrived = await getBackend().heartbeat(namespace, code, playerId);
+    if (arrived) emitRoomSignal(namespace, code, { type: 'presence' });
+};
 
 /** How many phones have sent a heartbeat within the activity window. */
 export const countActive = (namespace: string, code: number): Promise<number> =>

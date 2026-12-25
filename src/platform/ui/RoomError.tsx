@@ -21,15 +21,19 @@ import { BiHome, BiRefresh } from 'react-icons/bi';
  * with the "Volver al inicio" button two inches below it is one exit too many.
  */
 export function RoomError({
+    emoji = '🤷',
     title = 'Vaya…',
     message,
     onRetry,
+    retryLabel = 'Reintentar',
     children,
 }: {
+    emoji?: string;
     title?: string;
     message: ReactNode;
     /** When given, offers a retry alongside the way home. */
     onRetry?: () => void;
+    retryLabel?: string;
     children?: ReactNode;
 }) {
     return (
@@ -37,7 +41,7 @@ export function RoomError({
             <ScreenBody>
                 <Surface className="flex w-full flex-col items-center gap-5 p-8 text-center">
                     <span className="text-5xl" aria-hidden="true">
-                        🤷
+                        {emoji}
                     </span>
                     <div className="flex flex-col gap-2">
                         <h1 className="text-xl font-bold text-white">{title}</h1>
@@ -52,7 +56,7 @@ export function RoomError({
                                 startContent={<BiRefresh size={20} />}
                                 onPress={onRetry}
                             >
-                                Reintentar
+                                {retryLabel}
                             </Button>
                         )}
                         {/* Retrying is the primary when it is on offer, and going home is its

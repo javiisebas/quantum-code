@@ -9,6 +9,40 @@ import type { ComponentType } from 'react';
  */
 export type GameSecrecy = 'shared' | 'per-player';
 
+/** One thing the host can adjust before a round. `id` is what the game asks for by name. */
+export type GameSetting = { id: string; label: string; hint?: string } & (
+    | { kind: 'choice'; options: { value: string; label: string }[]; default: string }
+    | { kind: 'toggle'; default: boolean }
+    | { kind: 'number'; min: number; max: number; step?: number; unit?: string; default: number }
+);
+
+/** A themed deck, by name only: its cards live in the game's `content.ts` under the same id. */
+export interface GamePack {
+    id: string;
+    label: string;
+    hint?: string;
+}
+
+/**
+ * A game's cards (`games/<id>/content.ts`). Kept apart from the manifest because it carries
+ * functions and hundreds of strings, and the landing page imports every manifest.
+ */
+export interface GameContent<T> {
+    /** Cards by pack id. With no `manifest.packs`, every pack is always in the deck. */
+    packs: Record<string, T[]>;
+    /** Stable identity of a card: what the draw memory remembers and what makes two cards equal. */
+    idOf: (item: T) => string;
+    /** Fewest cards a round can be dealt from. */
+    minItems: number;
+    /** «Lo vuestro»: lets the host write cards, one per line. `null` rejects the line. */
+    custom?: {
+        placeholder: string;
+        help: string;
+        maxItems: number;
+        parseLine: (line: string) => T | null;
+    };
+}
+
 /**
  * Static, server-safe metadata describing a game. Pure data (no React), so it can be
  * imported by the arcade landing (server component) and by the API validators alike.
@@ -54,6 +88,10 @@ export interface GameManifest {
      * Keep each step one short sentence, second person, imperative. 3–5 steps.
      */
     howTo: string[];
+    /** What the host can adjust, in the order the options window shows it. */
+    settings?: GameSetting[];
+    /** Decks the host can combine. The FIRST one is on by default, and is the fallback deck. */
+    packs?: GamePack[];
 }
 
 /**

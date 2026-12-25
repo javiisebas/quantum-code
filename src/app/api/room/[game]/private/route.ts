@@ -21,7 +21,7 @@ import { NextResponse } from 'next/server';
 type RouteContext = { params: Promise<{ game: string }> };
 
 const MAX_SEAT = 24; // matches the room-store seat ceiling.
-const MAX_ROUND = 10_000; // generous upper bound so a junk round never keys a huge space.
+const MAX_ROUND = 1_000_000; // rounds are `epoch * 1000 + step`; the bound only stops junk.
 const MAX_VALUE_BYTES = 16 * 1024; // a single secret slice — small.
 
 const unknownGame = (game: string) =>

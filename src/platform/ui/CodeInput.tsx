@@ -83,7 +83,7 @@ export function CodeInput({
                             className={ClassnameHelper.join(
                                 'flex aspect-[3/4] max-h-16 min-w-0 flex-1 items-center justify-center rounded-xl text-2xl font-bold tabular-nums text-white ring-1 ring-inset transition-all',
                                 // A filled cell reads as "done"; the caret cell as "you are here".
-                                char ? 'bg-white/10 ring-white/20' : 'bg-white/5 ring-white/10',
+                                char ? 'bg-white/10 ring-white/25' : 'bg-white/5 ring-white/15',
                                 isActive && 'ring-2 ring-purple-500',
                             )}
                         >

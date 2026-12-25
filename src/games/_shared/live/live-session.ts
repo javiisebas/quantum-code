@@ -1,3 +1,6 @@
+import type { SeatClaim } from '@/platform/room/tokens';
+import type { GameOptions } from '../options';
+
 /**
  * Shared primitives for LIVE, phase-based games (Chispas, Sintonía…) built on the
  * live-state channel. These are the equivalents of the per-player games' payload/seat
@@ -35,6 +38,77 @@ export interface LivePlayer {
     seat: number;
     name: string;
 }
+
+export const isLivePlayer = (value: unknown): value is LivePlayer => {
+    if (typeof value !== 'object' || value === null) return false;
+    const { seat, name } = value as { seat?: unknown; name?: unknown };
+    return Number.isInteger(seat) && typeof name === 'string' && name.length > 0;
+};
+
+/** The seat the host's own device holds when the host plays too. */
+export interface HostSeat extends SeatClaim {
+    name: string;
+}
+
+/** Everything a live game gets from the lobby once the host presses «Empezar». */
+export interface LiveSession<T = unknown> {
+    code: number;
+    hostToken: string;
+    players: LivePlayer[];
+    hostSeat: HostSeat | null;
+    /** Validated options, with the deck ready to draw from. */
+    options: GameOptions<T>;
+    /**
+     * Number of the input/private channel for step `n` (0–999) of THIS game. Never repeats across
+     * the games played in a room, so an answer from an old one cannot be read as new. The engine
+     * PUBLISHES it in its state; phones never work it out.
+     */
+    bucket: (n: number) => number;
+    /** The engine state kept on this device, or null when the game is new. */
+    saved: unknown;
+    save: (engine: unknown) => void;
+    /**
+     * The game is over: forget it, so a reload doesn't bring it back, and tell the webhook. Call
+     * it from an effect once the final state is on screen. Safe to call more than once; a rematch
+     * starts being saved again by itself.
+     */
+    finish: (meta?: Record<string, number>) => void;
+    /** Back to the lobby with the same room, seats and options. */
+    toLobby: () => void;
+}
+
+const BUCKETS_PER_GAME = 1_000;
+
+/** See `LiveSession.bucket`. Epochs start at 1, so round 0 stays the roster's. */
+export const bucketsOf =
+    (epoch: number) =>
+    (n: number): number =>
+        epoch * BUCKETS_PER_GAME + n;
+
+/** The server takes rounds below a million; no room lives long enough to meet its own lap. */
+const MAX_EPOCH = 999;
+
+/** The epoch after the stored one; anything unreadable counts as none yet. */
+export const nextEpoch = (stored: unknown): number =>
+    typeof stored === 'number' && Number.isInteger(stored) && stored > 0 && stored < MAX_EPOCH
+        ? stored + 1
+        : 1;
+
+/**
+ * What the room shows while the host is back in the lobby, so the phones leave the game that was
+ * on. Games read their state with `useGameState`, which turns it into «no game yet».
+ */
+export interface LobbyState {
+    phase: 'lobby';
+    players: LivePlayer[];
+}
+
+export const LOBBY_STATE: LobbyState = { phase: 'lobby', players: [] };
+
+export const isLobbyState = (state: unknown): state is LobbyState =>
+    typeof state === 'object' &&
+    state !== null &&
+    (state as { phase?: unknown }).phase === LOBBY_STATE.phase;
 
 /** A single roster submission. */
 export interface RosterEntry {

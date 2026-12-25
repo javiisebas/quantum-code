@@ -21,8 +21,9 @@ export const ModalProvider = ({ children }: { children: ReactNode }) => {
     }, []);
 
     const closeModal = useCallback(() => {
+        // The content stays until the next `openModal`: clearing it here would empty the window
+        // while it is still fading out.
         setIsOpen(false);
-        setModalContent(null);
     }, []);
 
     const value = useMemo<ModalContextType>(

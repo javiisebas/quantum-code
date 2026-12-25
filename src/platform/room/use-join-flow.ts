@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 
 /** Why a join attempt didn't go through — each maps to one sentence the player can act on. */
-export type JoinError = 'unknown' | 'scan' | 'network';
+export type JoinError = 'unknown' | 'closed' | 'scan' | 'network';
 
 /** The game a code turned out to belong to, as the server resolved it. */
 export interface JoinTarget {

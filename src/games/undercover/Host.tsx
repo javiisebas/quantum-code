@@ -1,6 +1,7 @@
 'use client';
 
 import { PerPlayerHost } from '../_shared/PerPlayerHost';
+import { undercoverContent } from './content';
 import { buildUndercover, projectUndercover } from './domain';
 import { undercoverManifest } from './manifest';
 import { UndercoverCard } from './UndercoverCard';
@@ -13,7 +14,17 @@ export function UndercoverHost() {
     return (
         <PerPlayerHost
             game={undercoverManifest.id}
-            build={buildUndercover}
+            content={undercoverContent}
+            build={({ count, options }) => {
+                const [pair] = options.draw(1);
+                const impostors = options.settings.choice('impostors');
+                return buildUndercover({
+                    count,
+                    pair,
+                    impostors: impostors === 'auto' ? 'auto' : Number(impostors),
+                    mrWhite: options.settings.flag('mrWhite'),
+                });
+            }}
             project={projectUndercover}
             card={(view, actions) => <UndercoverCard view={view} actions={actions} />}
         />

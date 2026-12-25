@@ -3,6 +3,17 @@ import { projectCamaleon } from './camaleon/domain';
 import { CAMALEON_ID, camaleonManifest, validateCamaleonPayload } from './camaleon/manifest';
 import { CHISPAS_ID, chispasManifest, validateChispasPayload } from './chispas/manifest';
 import { CODENAMES_ID, codenamesManifest, validateCodenamesPayload } from './codenames/manifest';
+import { GARABATO_ID, garabatoManifest, validateGarabatoPayload } from './garabato/manifest';
+import {
+    PISTA_UNICA_ID,
+    pistaUnicaManifest,
+    validatePistaUnicaPayload,
+} from './pista-unica/manifest';
+import {
+    SIN_DECIRLO_ID,
+    sinDecirloManifest,
+    validateSinDecirloPayload,
+} from './sin-decirlo/manifest';
 import { SINTONIA_ID, sintoniaManifest, validateSintoniaPayload } from './sintonia/manifest';
 import { projectSpyfall } from './spyfall/domain';
 import { SPYFALL_ID, spyfallManifest, validateSpyfallPayload } from './spyfall/manifest';
@@ -52,6 +63,21 @@ const serverGames: Record<string, GameServerModule> = {
         manifest: bombaManifest,
         namespace: BOMBA_ID,
         validatePayload: validateBombaPayload,
+    },
+    [PISTA_UNICA_ID]: {
+        manifest: pistaUnicaManifest,
+        namespace: PISTA_UNICA_ID,
+        validatePayload: validatePistaUnicaPayload,
+    },
+    [SIN_DECIRLO_ID]: {
+        manifest: sinDecirloManifest,
+        namespace: SIN_DECIRLO_ID,
+        validatePayload: validateSinDecirloPayload,
+    },
+    [GARABATO_ID]: {
+        manifest: garabatoManifest,
+        namespace: GARABATO_ID,
+        validatePayload: validateGarabatoPayload,
     },
     [SPYFALL_ID]: {
         manifest: spyfallManifest,

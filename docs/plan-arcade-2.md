@@ -109,7 +109,7 @@ interface GameOptions<T> {
 useGameOptions<T>(manifest, content?): { options: GameOptions<T>; summary: string; ready: boolean; edit: ReactNode }
 ```
 
-- `edit` es el botón «Opciones» con su ventana: ajustes, packs y «Mis palabras». Se recuerda por juego
+- `edit` es el botón «Opciones» con su ventana: ajustes, packs y «Lo vuestro». Se recuerda por juego
   en el dispositivo. Un ajuste guardado que ya no existe o no vale vuelve a su valor por defecto.
 - `PerPlayerHost` pasa a `build({ count, options })` y recibe `content`. Impostor es el ejemplo: reparte
   al azar qué palabra de la pareja toca a los civiles.

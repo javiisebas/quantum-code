@@ -2,6 +2,9 @@ import { bombaManifest } from './bomba/manifest';
 import { camaleonManifest } from './camaleon/manifest';
 import { chispasManifest } from './chispas/manifest';
 import { codenamesManifest } from './codenames/manifest';
+import { garabatoManifest } from './garabato/manifest';
+import { pistaUnicaManifest } from './pista-unica/manifest';
+import { sinDecirloManifest } from './sin-decirlo/manifest';
 import { sintoniaManifest } from './sintonia/manifest';
 import { spyfallManifest } from './spyfall/manifest';
 import { undercoverManifest } from './undercover/manifest';
@@ -23,6 +26,9 @@ export const gameManifests: GameManifest[] = [
     camaleonManifest,
     sintoniaManifest,
     bombaManifest,
+    pistaUnicaManifest,
+    sinDecirloManifest,
+    garabatoManifest,
     spyfallManifest,
     undercoverManifest,
     werewolfManifest,
