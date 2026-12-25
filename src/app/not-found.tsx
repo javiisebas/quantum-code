@@ -18,7 +18,9 @@ export default function NotFound() {
                 <Surface className="flex w-full flex-col items-center gap-6 p-8 text-center">
                     <p className="text-7xl font-black tracking-tight text-purple-500">404</p>
                     <div className="flex flex-col gap-1.5">
-                        <h1 className="text-2xl font-bold text-white">Página no encontrada</h1>
+                        <h1 className="text-balance text-2xl font-bold text-white">
+                            Página no encontrada
+                        </h1>
                         <p className="text-sm leading-relaxed text-gray-400">
                             La página que buscas no existe o se ha movido.
                         </p>

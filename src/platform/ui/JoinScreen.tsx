@@ -154,7 +154,7 @@ export function JoinScreen({
                                     >
                                         {error
                                             ? MESSAGES[error]
-                                            : 'El anfitrión lo tiene en la pantalla compartida.'}
+                                            : 'El anfitrión lo tiene en su pantalla.'}
                                     </p>
                                 </div>
 
