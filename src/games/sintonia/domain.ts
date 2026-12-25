@@ -1,53 +1,422 @@
 /**
- * Sintonía ("¿estáis en la misma onda?") domain — a Wavelength-style game on the live
- * channel. Each round one player (the psychic, rotating) secretly sees a target zone on a
- * spectrum between two opposite poles, and gives a one-word clue out loud; the rest move a
- * dial on the shared screen to guess where the target is. The closer they land, the more
- * points the psychic scores. After everyone has been the psychic, the best clue-giver wins.
+ * Sintonía ("¿estáis en la misma onda?") domain — Wavelength on the live channel.
  *
- * Pure, testable core: spectrum/target selection and closeness scoring. The dial and all
- * randomness/IO live in the host component.
+ * A turn: the psychic picks one of two spectrum cards, sees a hidden target on it and gives ONE
+ * clue; the guessers move the needle ON THEIR OWN PHONES; the closer to the target, the more
+ * points. Two ways to play it:
+ *
+ *  - `teams` — the real rules. The guessing team's needle is the MEDIAN of its phones (one loud
+ *    player can't drag it), then the other team bets which side of it the target is on.
+ *  - `solo`  — everyone guesses in secret and scores alone; the psychic earns the table's average,
+ *    so a good clue pays and a wilfully obscure one doesn't.
+ *
+ * Everything here is pure: the reducer never rolls dice, so randomness arrives inside the actions
+ * as a `Deal` and every rule can be tested without a component.
  */
 
 import type { LivePlayer } from '../_shared/live/live-session';
-import { WAVELENGTH_SPECTRUMS, type Spectrum } from './spectrums';
+import { SPECTRUMS, type Spectrum } from './spectrums';
 
-export type SintoniaPhase = 'clue' | 'guess' | 'reveal' | 'final';
+export type Mode = 'solo' | 'teams';
+export type Team = 0 | 1;
+export type Side = 'left' | 'right';
+export type Phase = 'setup' | 'clue' | 'guess' | 'bet' | 'reveal' | 'final';
 
-/** Half-width (in %) of the bullseye zone around the target center. */
-export const TARGET_HALF_WIDTH = 8;
+/** Half-width of each scoring band, in dial units (0–100): five equal wedges of 6. */
+export const BANDS = [
+    { points: 4, half: 3 },
+    { points: 3, half: 9 },
+    { points: 2, half: 15 },
+] as const;
 
-/** A cumulative score line. */
-export interface Score {
-    seat: number;
+/** A team wins on reaching this. */
+export const WINNING_SCORE = 10;
+export const MIN_TEAM_SIZE = 2;
+export const MAX_CLUE_LENGTH = 40;
+
+export const otherTeam = (team: Team): Team => (team === 0 ? 1 : 0);
+
+/** The random part of a turn, rolled by the host and handed to the reducer. */
+export interface Deal {
+    /** Identifies the turn: phones echo it, so an input from an older turn is never believed. */
+    nonce: string;
+    options: [Spectrum, Spectrum];
+    target: number;
+}
+
+/** What only the psychic's phone receives. */
+export interface PsychicSecret {
+    nonce: string;
+    options: [Spectrum, Spectrum];
+    target: number;
+}
+
+export interface TurnResult {
+    /** Where each guesser's needle was. In `teams`, only the guessing team's. */
+    dials: Record<number, number>;
+    /** The needle that counts in `teams`. */
+    teamDial: number | null;
+    bet: Side | null;
+    /** Points won this turn, per seat (`solo`) or per team (`teams`). */
+    gained: Record<number, number>;
+    /** The guessing team hit the bullseye while still behind: it goes again. */
+    comeback: boolean;
+}
+
+export interface Game {
+    phase: Phase;
+    mode: Mode;
+    players: LivePlayer[];
+    teams: Record<number, Team>;
+    /** Never resets while the room lives: it names the input buckets. */
+    turn: number;
+    /** 1-based within the current game. */
+    round: number;
+    deal: Deal | null;
+    psychic: LivePlayer;
+    activeTeam: Team;
+    /** How many times each team has been the guessing one: rotates its psychic. */
+    teamTurns: [number, number];
+    spectrum: Spectrum | null;
+    clue: string;
+    dials: Record<number, number>;
+    result: TurnResult | null;
+    /** By seat in `solo`; by team (0/1) in `teams`. */
+    scores: Record<number, number>;
+    /** Turns left of the current sudden-death pair, or null outside it. */
+    suddenDeath: number | null;
+}
+
+export type Action =
+    | { type: 'start'; mode: Mode; teams: Record<number, Team>; deal: Deal }
+    | { type: 'clue'; card: 0 | 1; clue: string }
+    | { type: 'closeGuess'; dials: Record<number, number> }
+    | { type: 'closeBet'; side: Side | null }
+    | { type: 'next'; deal: Deal }
+    | { type: 'skip'; deal: Deal }
+    | { type: 'restart' };
+
+export const createGame = (players: LivePlayer[]): Game => ({
+    phase: 'setup',
+    mode: 'solo',
+    players,
+    teams: {},
+    turn: 0,
+    round: 0,
+    deal: null,
+    psychic: players[0],
+    activeTeam: 0,
+    teamTurns: [0, 0],
+    spectrum: null,
+    clue: '',
+    dials: {},
+    result: null,
+    scores: {},
+    suddenDeath: null,
+});
+
+/** Points for a needle at `dial`. A needle resting on a border takes the higher band. */
+export const scoreGuess = (target: number, dial: number): number =>
+    BANDS.find((band) => Math.abs(dial - target) <= band.half)?.points ?? 0;
+
+export const median = (values: number[]): number | null => {
+    if (values.length === 0) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1
+        ? sorted[middle]
+        : Math.round((sorted[middle - 1] + sorted[middle]) / 2);
+};
+
+export const teamMembers = (game: Pick<Game, 'players' | 'teams'>, team: Team): LivePlayer[] =>
+    game.players.filter((player) => game.teams[player.seat] === team);
+
+/** Who moves a needle this turn. */
+export const guessersOf = (
+    game: Pick<Game, 'players' | 'teams' | 'mode' | 'psychic' | 'activeTeam'>,
+): LivePlayer[] =>
+    game.players.filter(
+        (player) =>
+            player.seat !== game.psychic.seat &&
+            (game.mode === 'solo' || game.teams[player.seat] === game.activeTeam),
+    );
+
+/** Small tables go round twice; otherwise the game is over before anyone warms up. */
+export const soloRounds = (playerCount: number): number =>
+    playerCount <= 4 ? playerCount * 2 : playerCount;
+
+/** The bet that stands: the majority side, or null while there is none or it is tied. */
+export const resolveBet = (votes: Side[]): Side | null => {
+    const left = votes.filter((vote) => vote === 'left').length;
+    const right = votes.length - left;
+    if (left === right) return null;
+    return left > right ? 'left' : 'right';
+};
+
+export const canPlayTeams = (playerCount: number): boolean => playerCount >= MIN_TEAM_SIZE * 2;
+
+export const teamsAreValid = (players: LivePlayer[], teams: Record<number, Team>): boolean =>
+    ([0, 1] as const).every(
+        (team) => players.filter((player) => teams[player.seat] === team).length >= MIN_TEAM_SIZE,
+    );
+
+const seatScores = (game: Game, gained: Record<number, number>): Record<number, number> => {
+    const scores = { ...game.scores };
+    for (const [key, points] of Object.entries(gained)) {
+        scores[Number(key)] = (scores[Number(key)] ?? 0) + points;
+    }
+    return scores;
+};
+
+const revealSolo = (game: Game, target: number, dials: Record<number, number>): Game => {
+    const guessers = guessersOf(game);
+    const gained: Record<number, number> = {};
+    let total = 0;
+    for (const { seat } of guessers) {
+        const points = dials[seat] === undefined ? 0 : scoreGuess(target, dials[seat]);
+        gained[seat] = points;
+        total += points;
+    }
+    gained[game.psychic.seat] = guessers.length > 0 ? Math.round(total / guessers.length) : 0;
+    return {
+        ...game,
+        phase: 'reveal',
+        dials,
+        scores: seatScores(game, gained),
+        result: { dials, teamDial: null, bet: null, gained, comeback: false },
+    };
+};
+
+const revealTeams = (game: Game, target: number, bet: Side | null): Game => {
+    const teamDial = median(Object.values(game.dials)) ?? 50;
+    const points = scoreGuess(target, teamDial);
+    const rivals = otherTeam(game.activeTeam);
+    // A bullseye leaves nothing to bet on: the target is neither left nor right of the needle.
+    const betWon = points !== 4 && bet !== null && (target < teamDial ? 'left' : 'right') === bet;
+    const gained = { [game.activeTeam]: points, [rivals]: betWon ? 1 : 0 };
+    const scores = seatScores(game, gained);
+    return {
+        ...game,
+        phase: 'reveal',
+        scores,
+        result: {
+            dials: game.dials,
+            teamDial,
+            bet,
+            gained,
+            comeback:
+                points === 4 &&
+                game.suddenDeath === null &&
+                scores[game.activeTeam] < scores[rivals] &&
+                scores[rivals] < WINNING_SCORE,
+        },
+    };
+};
+
+/** Deal a turn to `team` (`teams`) or to the next player round the table (`solo`). */
+const dealTurn = (game: Game, deal: Deal, team: Team): Game => {
+    const teamTurns: [number, number] = [...game.teamTurns];
+    const round = game.round + 1;
+    let psychic: LivePlayer;
+    if (game.mode === 'teams') {
+        const members = teamMembers(game, team);
+        psychic = members[teamTurns[team] % members.length];
+        teamTurns[team] += 1;
+    } else {
+        psychic = game.players[(round - 1) % game.players.length];
+    }
+    return {
+        ...game,
+        phase: 'clue',
+        turn: game.turn + 1,
+        round,
+        deal,
+        psychic,
+        activeTeam: team,
+        teamTurns,
+        spectrum: null,
+        clue: '',
+        dials: {},
+        result: null,
+    };
+};
+
+/**
+ * What follows a finished turn, or null when the game is over. In `teams`: a comeback replays the
+ * same team; reaching ten ends it unless tied, and a tie is settled by one turn each, repeated.
+ */
+const afterTurn = (game: Game): { team: Team; suddenDeath: number | null } | null => {
+    if (game.mode === 'solo') {
+        return game.round < soloRounds(game.players.length) ? { team: 0, suddenDeath: null } : null;
+    }
+    const rivals = otherTeam(game.activeTeam);
+    if (game.result?.comeback) return { team: game.activeTeam, suddenDeath: null };
+    if (game.suddenDeath !== null && game.suddenDeath > 1) {
+        return { team: rivals, suddenDeath: game.suddenDeath - 1 };
+    }
+    const [a, b] = [game.scores[0] ?? 0, game.scores[1] ?? 0];
+    if (Math.max(a, b) < WINNING_SCORE) return { team: rivals, suddenDeath: null };
+    return a === b ? { team: rivals, suddenDeath: 2 } : null;
+};
+
+export const reducer = (game: Game, action: Action): Game => {
+    switch (action.type) {
+        case 'start': {
+            if (game.phase !== 'setup') return game;
+            const base: Game = {
+                ...createGame(game.players),
+                turn: game.turn,
+                mode: action.mode,
+                teams: action.mode === 'teams' ? action.teams : {},
+                // Going second is a handicap; the rules pay for it with a point.
+                scores: action.mode === 'teams' ? { 0: 0, 1: 1 } : {},
+            };
+            return dealTurn(base, action.deal, 0);
+        }
+        case 'clue':
+            if (game.phase !== 'clue' || !game.deal) return game;
+            return {
+                ...game,
+                phase: 'guess',
+                spectrum: game.deal.options[action.card],
+                clue: action.clue.trim().slice(0, MAX_CLUE_LENGTH),
+            };
+        case 'closeGuess':
+            if (game.phase !== 'guess' || !game.deal) return game;
+            return game.mode === 'solo'
+                ? revealSolo(game, game.deal.target, action.dials)
+                : { ...game, phase: 'bet', dials: action.dials };
+        case 'closeBet':
+            if (game.phase !== 'bet' || !game.deal) return game;
+            return revealTeams(game, game.deal.target, action.side);
+        case 'next': {
+            if (game.phase !== 'reveal') return game;
+            const next = afterTurn(game);
+            if (!next) return { ...game, phase: 'final' };
+            return dealTurn({ ...game, suddenDeath: next.suddenDeath }, action.deal, next.team);
+        }
+        case 'skip': {
+            // The psychic is stuck or gone: same team, same round, next psychic.
+            if (game.phase !== 'clue') return game;
+            if (game.mode === 'teams') {
+                return dealTurn({ ...game, round: game.round - 1 }, action.deal, game.activeTeam);
+            }
+            const skipped = dealTurn(game, action.deal, 0);
+            return game.round < soloRounds(game.players.length)
+                ? skipped
+                : { ...game, phase: 'final' };
+        }
+        case 'restart':
+            return { ...createGame(game.players), turn: game.turn, teams: game.teams };
+    }
+};
+
+/* ------------------------------------------------------------------ wire format */
+
+/**
+ * Input buckets: three per turn. Round 0 is the roster, and `turn` starts at 1, so they never
+ * collide with it.
+ */
+export const bucketOf = (turn: number, phase: Phase): number =>
+    turn * 3 + (phase === 'guess' ? 1 : phase === 'bet' ? 2 : 0);
+
+export interface ClueInput {
+    nonce: string;
+    card: 0 | 1;
+    clue: string;
+}
+export interface GuessInput {
+    nonce: string;
+    dial: number;
+    locked: boolean;
+}
+export interface BetInput {
+    nonce: string;
+    side: Side;
+}
+export type PhoneInput = ClueInput | GuessInput | BetInput;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null;
+
+/** Phones are untrusted: every reader checks shape, range and that it belongs to THIS turn. */
+export const readClue = (value: unknown, nonce: string): ClueInput | null =>
+    isRecord(value) &&
+    value.nonce === nonce &&
+    (value.card === 0 || value.card === 1) &&
+    typeof value.clue === 'string'
+        ? { nonce, card: value.card, clue: value.clue }
+        : null;
+
+export const readGuess = (value: unknown, nonce: string): GuessInput | null =>
+    isRecord(value) &&
+    value.nonce === nonce &&
+    typeof value.dial === 'number' &&
+    value.dial >= 0 &&
+    value.dial <= 100
+        ? { nonce, dial: Math.round(value.dial), locked: value.locked === true }
+        : null;
+
+export const readBet = (value: unknown, nonce: string): BetInput | null =>
+    isRecord(value) && value.nonce === nonce && (value.side === 'left' || value.side === 'right')
+        ? { nonce, side: value.side }
+        : null;
+
+/** What everybody may see. The target joins it only at `reveal`. */
+export interface SintoniaState {
+    phase: Phase;
+    mode: Mode;
+    players: LivePlayer[];
+    teams: Record<number, Team>;
+    turn: number;
+    round: number;
+    /** Null in `teams`, which is played to a score and not to a number of rounds. */
+    totalRounds: number | null;
+    nonce: string;
+    psychic: LivePlayer;
+    activeTeam: Team;
+    suddenDeath: boolean;
+    spectrum: Spectrum | null;
+    clue: string;
+    /** `guess`: seats that have fixed their needle. `bet`: seats that have voted. */
+    ready: number[];
+    /** `teams`: the needle as the team drags it, live. Absent in `solo`, where it is secret. */
+    teamDial: number | null;
+    votes: Record<number, Side>;
+    target: number | null;
+    result: TurnResult | null;
+    scores: Record<number, number>;
+}
+
+export interface Standing {
+    id: number;
     name: string;
     score: number;
 }
 
-/**
- * Public game snapshot the host publishes and phones poll. `target` is the secret zone
- * center: during clue/guess it is delivered ONLY to the psychic over the per-seat private
- * channel and is absent from this public state, so no other phone can read it; it enters
- * the public snapshot only at reveal, when everyone is meant to see it. The host screen
- * never shows the target before reveal.
- */
-export interface SintoniaState {
-    phase: SintoniaPhase;
-    round: number;
-    totalRounds: number;
-    spectrum: Spectrum;
-    psychic: LivePlayer;
-    /** 0–100, the centre of the target zone. Public only at reveal (private to the psychic before). */
-    target?: number;
-    /** 'reveal': where the team's dial landed. */
-    dial?: number;
-    /** 'reveal': points the psychic scored this round. */
-    points?: number;
-    /** 'reveal' + 'final': cumulative scoreboard, highest first. */
-    scores?: Score[];
-}
+export const TEAM_NAMES = ['Equipo Azul', 'Equipo Naranja'] as const;
 
-const shuffle = <T>(items: T[]): T[] => {
+/** The scoreboard, highest first: players in `solo`, teams in `teams`. */
+export const standings = (game: Pick<Game, 'mode' | 'players' | 'scores'>): Standing[] =>
+    (game.mode === 'teams'
+        ? ([0, 1] as const).map((team) => ({
+              id: team as number,
+              name: TEAM_NAMES[team] as string,
+          }))
+        : game.players.map((player) => ({ id: player.seat, name: player.name }))
+    )
+        .map((line) => ({ ...line, score: game.scores[line.id] ?? 0 }))
+        .sort((a, b) => b.score - a.score || a.id - b.id);
+
+/** 1-based rank where equal scores share the place: nobody loses on seat order. */
+export const rankOf = (board: Standing[], id: number): number => {
+    const mine = board.find((line) => line.id === id);
+    return mine ? board.filter((line) => line.score > mine.score).length + 1 : 0;
+};
+
+/* ------------------------------------------------------------------ dice */
+
+const shuffle = <T>(items: readonly T[]): T[] => {
     const copy = items.slice();
     for (let i = copy.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -56,38 +425,27 @@ const shuffle = <T>(items: T[]): T[] => {
     return copy;
 };
 
-/** Pick `count` distinct random spectrums for a game. */
-export const pickSpectrums = (count: number): Spectrum[] =>
-    shuffle(WAVELENGTH_SPECTRUMS).slice(0, count);
-
-/** A random target centre, kept away from the extremes so the zone always fits (10–90). */
-export const randomTarget = (): number => 10 + Math.floor(Math.random() * 81);
+/** Split the table in two random halves. */
+export const randomTeams = (players: LivePlayer[]): Record<number, Team> =>
+    Object.fromEntries(shuffle(players).map((player, index) => [player.seat, (index % 2) as Team]));
 
 /**
- * Score a guess by closeness (Wavelength-style bands): bullseye 4, near 3, close 2, else 0.
- * Symmetric around the target centre.
+ * The target can sit near an edge (a wedge may be cut off, as in the box) but the bullseye always
+ * fits whole.
  */
-export const scoreGuess = (target: number, dial: number): number => {
-    const distance = Math.abs(dial - target);
-    if (distance <= 4) return 4;
-    if (distance <= 9) return 3;
-    if (distance <= 16) return 2;
-    return 0;
+export const randomTarget = (): number => 4 + Math.floor(Math.random() * 93);
+
+/** Deals turns without repeating a card until the whole deck has been seen. */
+export const createDealer = (): (() => Deal) => {
+    let deck: Spectrum[] = [];
+    return () => {
+        // Both cards from the same shuffle, or a fresh one could offer the same card twice.
+        if (deck.length < 2) deck = shuffle(SPECTRUMS);
+        const [first, second] = deck.splice(-2);
+        return {
+            nonce: Math.random().toString(36).slice(2, 10),
+            options: [first, second],
+            target: randomTarget(),
+        };
+    };
 };
-
-/** Add a round's points to a psychic's running score. */
-export const applyScore = (
-    scores: Record<number, number>,
-    seat: number,
-    points: number,
-): Record<number, number> => ({ ...scores, [seat]: (scores[seat] ?? 0) + points });
-
-/** Cumulative scoreboard for the roster, highest first. */
-export const scoreboard = (players: LivePlayer[], scores: Record<number, number>): Score[] =>
-    players
-        .map((player) => ({
-            seat: player.seat,
-            name: player.name,
-            score: scores[player.seat] ?? 0,
-        }))
-        .sort((a, b) => b.score - a.score || a.seat - b.seat);

@@ -32,7 +32,8 @@ export function LiveBoard({
     accentChip: string;
     /** `null` once the game is over — there is no round left to count. */
     round: number | null;
-    totalRounds: number;
+    /** Null when the game is played to a score rather than to a number of rounds. */
+    totalRounds: number | null;
     children: ReactNode;
 }) {
     return (
@@ -46,7 +47,8 @@ export function LiveBoard({
                 right={
                     round !== null && (
                         <Chip className={accentChip}>
-                            Ronda {round}/{totalRounds}
+                            Ronda {round}
+                            {totalRounds !== null && `/${totalRounds}`}
                         </Chip>
                     )
                 }

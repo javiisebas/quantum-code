@@ -31,7 +31,7 @@ import { LiveManifestProvider } from './PhoneStage';
  * A missing or dead code lands on the platform's `<JoinScreen>` — the same one screen every
  * other way in ends at — rather than a per-game form.
  */
-const NAME_KEY = 'quantum:player-name';
+export const NAME_KEY = 'quantum:player-name';
 const MAX_NAME = 16;
 
 interface LivePlayerShellProps {
@@ -98,7 +98,7 @@ export function LivePlayerShell({ game, code, children }: LivePlayerShellProps) 
 }
 
 /** One-time name entry. Persists the name globally so the player only types it once, ever. */
-function NameForm({
+export function NameForm({
     manifest,
     onSubmit,
 }: {
