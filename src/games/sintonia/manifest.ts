@@ -6,7 +6,7 @@ export const SINTONIA_ID = 'sintonia';
 export const sintoniaManifest: GameManifest = {
     id: SINTONIA_ID,
     name: 'Sintonía',
-    tagline: 'Una pista, un dial y un objetivo oculto. ¿Estáis en la misma onda?',
+    tagline: 'Dos extremos, un blanco oculto y una sola pista. ¿Estáis en la misma onda?',
     emoji: '📡',
     accent: 'cyan',
     minPlayers: 3,
@@ -14,16 +14,14 @@ export const sintoniaManifest: GameManifest = {
     players: '3–10',
     duration: '15 min',
     secrecy: 'per-player',
-    // The dial IS the shared screen: the group moves it together while the psychic watches.
-    // Until that instrument is redesigned onto the phones, this game honestly needs a
-    // screen apart (docs/host-also-plays.md, group 2).
-    needsSharedScreen: true,
+    // Every needle lives on a phone, so the board is a nicety and not an instrument.
+    needsSharedScreen: false,
     howTo: [
-        'Cada ronda, un jugador es el psíquico y ve en su móvil la zona objetivo.',
-        'Da UNA sola pista en alto para situarla entre los dos extremos del espectro.',
-        'El resto debate y mueve el dial de la pantalla hasta donde crea que apunta.',
-        'Cuanto más cerca caiga el dial, más puntos se lleva el psíquico (hasta 4).',
-        'Todos pasáis por psíquico: gana quien mejores pistas haya dado.',
+        'En cada turno, un jugador es el psíquico: elige una carta con dos extremos y ve en su móvil dónde está el blanco.',
+        'Da UNA pista que caiga justo ahí. Sin números y sin usar las palabras de la carta.',
+        'Los demás mueven la aguja en su móvil y la fijan. Cuanto más cerca del blanco, más puntos: 4, 3 o 2.',
+        'Por equipos (desde 4): cuenta la aguja del medio de tu equipo, y el rival gana 1 punto si acierta a qué lado está el blanco. Gana quien llegue a 10.',
+        'Cada uno a lo suyo: todos apuntáis en secreto y el psíquico se lleva la media de la mesa.',
     ],
 };
 

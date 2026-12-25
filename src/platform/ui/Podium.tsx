@@ -80,6 +80,7 @@ export function Podium({
     entries,
     accent,
     label,
+    title,
     caption,
     onRestart,
     restartLabel = 'Jugar otra vez',
@@ -91,6 +92,8 @@ export function Podium({
     label: string;
     /** The champion's score, spelled out ("3 bombazos"). */
     caption?: ReactNode;
+    /** Who won, when it isn't simply the first entry (a tie at the top). */
+    title?: ReactNode;
     onRestart: () => void;
     restartLabel?: string;
 }) {
@@ -123,7 +126,7 @@ export function Podium({
                         accent.text,
                     )}
                 >
-                    {champion?.name ?? '—'}
+                    {title ?? champion?.name ?? '—'}
                 </h1>
                 {/* The score as a badge, not a footnote: what the champion actually did to win. */}
                 {caption && <Chip className="mt-2">{caption}</Chip>}
@@ -286,6 +289,8 @@ export function RankCard({
     fallbackEmoji,
     accent,
     caption,
+    title,
+    hint = 'Mira la clasificación en la pantalla 📺',
 }: {
     /** 1-based; `0` when this phone isn't in the ranking (joined late). */
     rank: number;
@@ -293,6 +298,10 @@ export function RankCard({
     accent: PodiumAccent;
     /** This player's score, spelled out ("12 puntos"). */
     caption?: ReactNode;
+    /** Overrides the podium wording, e.g. for a losing team of two. */
+    title?: ReactNode;
+    /** The line under the card; override it in games that need no shared screen. */
+    hint?: ReactNode;
 }) {
     const won = rank === 1;
     return (
@@ -324,11 +333,11 @@ export function RankCard({
                                 won ? accent.text : 'text-white',
                             )}
                         >
-                            {rankTitle(rank)}
+                            {title ?? rankTitle(rank)}
                         </p>
                         {caption && <Chip className="mt-2">{caption}</Chip>}
                     </div>
-                    <p className="text-sm text-gray-400">Mira la clasificación en la pantalla 📺</p>
+                    <p className="text-sm text-gray-400">{hint}</p>
                 </Surface>
             </motion.div>
         </>
