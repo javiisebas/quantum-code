@@ -140,11 +140,39 @@ useGameOptions<T>(manifest, content?): { options: GameOptions<T>; summary: strin
 <ConnectionBadge />                                                       // solo aparece si hay problemas
 ```
 
-## Ola 1: los ocho juegos y los tres nuevos, a la vez
+## Ola 1: todos los juegos sobre la misma base
 
-Un dueño por carpeta de juego, con el informe visual de cada uno como parte del encargo. Todos ganan
-opciones, packs con bastante más contenido y, si se juegan en directo, «Yo también juego», recarga y
-vuelta al vestíbulo.
+La auditoría (25-dic) encontró que los cuatro juegos de carta secreta reparten y se desentienden: sin
+nombres, sin voto, sin cierre, y cada ronda obliga a volver a escanear. **Los once juegos pasan a
+`LiveLobby`.** El secreto de cada uno viaja por su canal privado (`usePublishedPrivates` y
+`usePrivateState`), nunca en el estado público ni en el payload. `PerPlayerHost`, `PlayerShell`,
+`RoundFullCard`, `SecretCardScreen` y `projectForSeat` desaparecen al final de la ola.
+
+Un dueño por carpeta de juego. Referencia: `src/games/sintonia/**`. En todos:
+
+1. `Host.tsx` (tablero para la tele), `Player.tsx` (vista de móvil, que también usa el anfitrión cuando
+   juega), motor sin vista en `use-<juego>-engine.ts` con `useEngineReducer`, `domain.ts` puro con
+   pruebas, `content.ts` con packs y `manifest.ts` con ajustes.
+2. «Yo juego» salvo que se diga lo contrario; recarga, vuelta a la sala, revancha y ronda siguiente sin
+   volver a escanear.
+3. Nadie espera sin nada que hacer o que mirar. Lo que puede pasar solo, pasa solo; el anfitrión tiene
+   siempre una salida para no quedarse bloqueado por alguien que se ha ido.
+4. En la tele, lo importante se lee desde el sofá (`tv:`). En el móvil, todo cabe en 375x667 sin
+   desplazar y la acción queda al alcance del pulgar.
+5. Un cierre con gracia: quién ha ganado y por qué, y el botón de seguir.
+6. Los juegos funcionan sin tele salvo Código Secreto.
+
+Piezas de apoyo, con dueño:
+
+```ts
+// _shared/secret/SecretCard.tsx (dueño: Impostor)
+/** Carta boca abajo, idéntica para todos los papeles; se ve solo mientras se mantiene pulsada
+ *  (o con la barra espaciadora). `peeked` se avisa la primera vez que alguien la mira. */
+<SecretCard accentClass onPeek? hint?>{contenido}</SecretCard>
+// _shared/live/tally.ts (dueño: Impostor)
+/** Recuento de votos `{ votante: votado }`: total por asiento y quiénes van en cabeza. */
+tally(votes: Record<number, number>): { counts: Record<number, number>; leaders: number[] }
+```
 
 - **Pista única** (cooperativo, 3 a 10): todos menos uno ven la palabra y escriben una pista de una
   palabra; las repetidas se anulan antes de que la vea quien adivina.

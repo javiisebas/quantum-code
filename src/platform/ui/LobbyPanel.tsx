@@ -83,7 +83,10 @@ export function LobbyPanel({
              * page, so a full roster can never push the CTA off-screen.
              */}
             <ul
-                className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-2 overflow-y-auto [align-content:safe_center]"
+                className={ClassnameHelper.join(
+                    'grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-2 overflow-y-auto [align-content:safe_center]',
+                    names.length <= 6 && 'lg:grid-cols-1',
+                )}
                 aria-live="polite"
             >
                 {names.map((name, index) => (
@@ -91,17 +94,17 @@ export function LobbyPanel({
                         <Surface
                             tone="inset"
                             radius="xl"
-                            className="flex items-center gap-3 p-2.5 text-left short:p-2"
+                            className="flex items-center gap-2.5 p-2.5 text-left short:p-2 lg:gap-3 tv:p-3.5"
                         >
                             {/* The seat number is how a player says "me" out loud once the round
                                 starts, so the lobby is where they learn it. It leads the row rather
                                 than floating at the far end of it, where a wide TV row left it
                                 stranded across a gap of nothing. */}
-                            <span className="w-4 shrink-0 text-center font-mono text-xs tabular-nums text-gray-500">
+                            <span className="hidden w-4 shrink-0 text-center font-mono text-xs tabular-nums text-gray-500 lg:block">
                                 {index + 1}
                             </span>
                             <PlayerAvatar name={name} className={accentChip} />
-                            <span className="min-w-0 flex-1 truncate font-semibold text-white">
+                            <span className="min-w-0 flex-1 truncate font-semibold text-white tv:text-lg">
                                 {name}
                             </span>
                         </Surface>
@@ -112,13 +115,13 @@ export function LobbyPanel({
                     <li key={`ghost-${index}`}>
                         <div
                             aria-hidden="true"
-                            className="flex items-center gap-3 rounded-xl border border-dashed border-white/15 p-2.5 short:p-2"
+                            className="flex items-center gap-2.5 rounded-xl border border-dashed border-white/15 p-2.5 short:p-2 lg:gap-3 tv:p-3.5"
                         >
-                            <span className="w-4 shrink-0 text-center font-mono text-xs text-gray-600">
+                            <span className="hidden w-4 shrink-0 text-center font-mono text-xs text-gray-600 lg:block">
                                 {names.length + index + 1}
                             </span>
                             <span className="size-8 shrink-0 rounded-full bg-white/5 short:size-7" />
-                            <span className="h-2.5 w-24 rounded-full bg-white/5" />
+                            <span className="h-2.5 w-full max-w-24 rounded-full bg-white/5" />
                         </div>
                     </li>
                 ))}
@@ -127,7 +130,7 @@ export function LobbyPanel({
             <div className="flex shrink-0 flex-col gap-2">
                 {full && (
                     <p className="text-center text-xs text-amber-300">
-                        Sala llena. Quien entre ahora esperará a la próxima partida.
+                        Sala llena: no cabe nadie más.
                     </p>
                 )}
                 {action}

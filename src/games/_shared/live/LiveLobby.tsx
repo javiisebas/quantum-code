@@ -524,36 +524,31 @@ function LiveRoom<T>({
                 }
                 footer={
                     <>
-                        {hostCanPlay &&
-                            (hostSeat ? (
-                                <p className="text-center text-xs text-gray-400">
-                                    Tú también juegas, {hostSeat.name}. Este dispositivo será tu
-                                    mando.
-                                </p>
-                            ) : (
-                                <Button
-                                    variant="secondary"
-                                    fullWidth
-                                    isDisabled={
-                                        joining || !pollReady || players.length >= maxPlayers
-                                    }
-                                    startContent={<BiJoystick size={20} />}
-                                    onPress={() => {
-                                        const name = storedName();
-                                        if (name) void joinAsPlayer(name);
-                                        else setAskingName(true);
-                                    }}
-                                >
-                                    Yo también juego
-                                </Button>
-                            ))}
                         {joinError && (
                             <p className="text-center text-xs text-amber-300">
                                 No se pudo reclamar un asiento. Inténtalo de nuevo.
                             </p>
                         )}
-                        {(edit || canStartOver) && (
+                        {(edit || canStartOver || (hostCanPlay && !hostSeat)) && (
                             <div className="flex gap-2">
+                                {hostCanPlay && !hostSeat && (
+                                    <Button
+                                        variant="secondary"
+                                        size="md"
+                                        fullWidth
+                                        isDisabled={
+                                            joining || !pollReady || players.length >= maxPlayers
+                                        }
+                                        startContent={<BiJoystick size={20} />}
+                                        onPress={() => {
+                                            const name = storedName();
+                                            if (name) void joinAsPlayer(name);
+                                            else setAskingName(true);
+                                        }}
+                                    >
+                                        Yo juego
+                                    </Button>
+                                )}
                                 {edit}
                                 {canStartOver && (
                                     <Button
@@ -576,8 +571,12 @@ function LiveRoom<T>({
                                 )}
                             </div>
                         )}
-                        {summary && (
-                            <p className="truncate text-center text-xs text-gray-400">{summary}</p>
+                        {(hostSeat || summary) && (
+                            <p className="truncate text-center text-xs text-gray-400 tv:text-sm">
+                                {[hostSeat && 'Este dispositivo es tu mando', summary]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </p>
                         )}
                     </>
                 }
