@@ -4,6 +4,7 @@ import { Chip } from '@/platform/ui/Chip';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { PlayerAvatar } from '@/platform/ui/PlayerAvatar';
 import { Surface } from '@/platform/ui/Surface';
+import { ClassnameHelper } from '@/platform/util/classnames';
 import { ReactNode } from 'react';
 
 /**
