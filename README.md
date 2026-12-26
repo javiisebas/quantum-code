@@ -7,16 +7,22 @@ platform** you drop new games into.
 
 ## Games
 
-| Game                                | Route              | Secret model    | Players |
-| ----------------------------------- | ------------------ | --------------- | ------- |
-| **Código Secreto** (Codenames)      | `/host/codenames`  | shared board    | 4+      |
-| **Chispas**                         | `/host/chispas`    | live (phases)   | 3–10    |
-| **El Camaleón**                     | `/host/camaleon`   | per-player      | 3–12    |
-| **Sintonía**                        | `/host/sintonia`   | live (phases)   | 3–10    |
-| **La Bomba**                        | `/host/bomba`      | live (phases)   | 3–12    |
-| **¿Dónde está el espía?** (Spyfall) | `/host/spyfall`    | per-player      | 3–12    |
-| **Impostor** (Undercover)           | `/host/undercover` | per-player      | 3–12    |
-| **Hombres Lobo** (Werewolf)         | `/host/werewolf`   | per-player role | 4–16    |
+| Game                                | Route               | Needs a big screen | Players |
+| ----------------------------------- | ------------------- | ------------------ | ------- |
+| **Código Secreto** (Codenames)      | `/host/codenames`   | yes                | 4–12    |
+| **Chispas**                         | `/host/chispas`     | no                 | 3–10    |
+| **El Camaleón**                     | `/host/camaleon`    | no                 | 3–12    |
+| **Sintonía**                        | `/host/sintonia`    | no                 | 3–10    |
+| **La Bomba**                        | `/host/bomba`       | no                 | 3–12    |
+| **¿Dónde está el espía?** (Spyfall) | `/host/spyfall`     | no                 | 3–12    |
+| **Impostor** (Undercover)           | `/host/undercover`  | no                 | 3–12    |
+| **Hombres Lobo** (Werewolf)         | `/host/werewolf`    | no                 | 5–18    |
+| **Pista única**                     | `/host/pista-unica` | no                 | 3–10    |
+| **Sin decirlo**                     | `/host/sin-decirlo` | no                 | 4–12    |
+| **Garabato**                        | `/host/garabato`    | no                 | 3–10    |
+
+Every game has its own settings and word packs, takes the group's own lines («Lo vuestro»), survives a
+reload of any device and lets the host play too, except where the host's screen is the board.
 
 ## Stack
 
@@ -31,7 +37,7 @@ src/
   platform/            ← game-agnostic engine + shared UI (the product's spine)
     room/              join codes + arcade-wide code index, generic RoomStore<T>
                        (namespace+code, atomic SET-NX, seat claim), room HTTP client,
-                       presence, host/player hooks
+                       signal channel (SSE), server clock, host/player hooks
     events/            signed outbound webhooks + reportGameEvent for the host
     feedback/          synthesised sound + vibration cues, and the mute toggle
     ui/                shared primitives (Screen, TopBar, Surface, Button, Modal…) and
@@ -41,8 +47,9 @@ src/
     registry.ts        catalogue (manifests) — the arcade landing reads this
     registry.server.ts server modules (namespace + payload validator per game)
     game-loaders.tsx   lazy Host/Player screens per game (code-split)
-    _shared/           PerPlayerHost + PlayerShell + live/ (LiveLobby, LivePlayerShell)
-    codenames/ spyfall/ undercover/ werewolf/   ← one folder per game
+    _shared/           live/ (LiveLobby, LivePlayerShell, engine and session), options/ (settings,
+                       packs, custom lines), secret/ (SecretCard)
+    sintonia/ bomba/ garabato/ …   ← one folder per game
   app/
     page.tsx           arcade catalogue      /host/[game]   host screen (shared screen)
     join/              the ONE join screen    /join/[game]  a game's phone screen
@@ -51,8 +58,28 @@ src/
 ```
 
 The **room engine** is the reusable core: every game joins players the same way, and every game waits in the
-same `HostLobby`. **Presence** ("live" connected-player count) and optional **webhooks** round out the
-platform.
+same `LiveLobby`. The host's device runs the game and publishes what everyone may see; phones send inputs
+and read their own secrets.
+
+### Signals: phones hear about a change, then ask for it
+
+`GET /api/room/<game>/signals?code=&channels=state,inputs,private` is a Server-Sent Events channel that says
+**what** changed (`state` with its `rev`, `inputs`, `private`, `closed`, and a `ping` every 15 s) and never the
+value nor whose it is, so listening needs no token. The client opens one connection per tab and room, and
+fetches through the usual endpoints, which check who may see what. If the channel goes quiet it falls back to
+fast polling; while it is healthy, polling is only a slow safety net.
+
+### Where a secret may travel
+
+| Channel      | Who writes         | Who reads                                                 |
+| ------------ | ------------------ | --------------------------------------------------------- |
+| room payload | host, once         | anyone with the code; only `{ kind: 'live' }` is accepted |
+| `/state`     | host               | anyone with the code                                      |
+| `/input`     | each seat, its own | host                                                      |
+| `/private`   | host, per seat     | that seat only                                            |
+
+A role, a word or a key goes through `/private` (`usePublishedPrivates` / `usePrivateState`), never through
+the public state. More in [`docs/security-notes.md`](docs/security-notes.md).
 
 ### Webhooks
 
@@ -75,10 +102,10 @@ server can answer; picking wrong silently dropped them into an empty form for a 
 
 ### Adding a game
 
-1. Create `src/games/<id>/` with a `manifest.ts` (metadata, `howTo` steps, `validatePayload`) and
-   `Host`/`Player` screens. Reuse a scaffold rather than building a lobby: `_shared/PerPlayerHost` for
-   deal-a-secret-per-seat games (see `spyfall/`), `_shared/live/LiveLobby` for phase-based live games (see
-   `bomba/`). Both render the shared `HostLobby`, so a new game gets the arcade's lobby for free.
+1. Create `src/games/<id>/`, with `sintonia/` as the reference: `manifest.ts` (metadata, `howTo`, settings,
+   packs), `content.ts` (the packs and how to read a custom line), `domain.ts` (pure rules, with tests),
+   `use-<id>-engine.ts` (the host's engine, on `useEngineReducer`), `Host.tsx` inside `<LiveLobby>` and
+   `Player.tsx` inside `<LivePlayerShell>`. Lobby, options, reloads, rematch and «Yo juego» come with them.
 2. Register it in `registry.ts`, `registry.server.ts`, and `game-loaders.tsx`.
 
 The catalogue, routing (`/host/<id>`, `/join/<id>`), the join flow, the `¿Cómo se juega?` modal (from
@@ -94,6 +121,21 @@ The catalogue, routing (`/host/<id>`, `/join/<id>`), the join flow, the `¿Cómo
 - One primary action per screen. Navigation is chrome and lives in `<TopBar>`, never as a button competing
   with the CTA. A disabled control says what it is waiting for ("Faltan 2 jugadores"), rather than being
   explained by a caption underneath it.
+
+### Shared pieces
+
+Look here before writing a control: a game has none of its own.
+
+| Piece                                                 | For                                                  |
+| ----------------------------------------------------- | ---------------------------------------------------- |
+| `Segmented`, `Switch`, `Stepper`                      | one choice of a few, on/off, a number                |
+| `Countdown`                                           | a deadline in `serverNow()` time                     |
+| `PlayerChips`, `PickPlayer`                           | who is ready or whose turn it is; voting for someone |
+| `Podium`, `Confetti`                                  | the end of a game                                    |
+| `ConnectionBadge`                                     | shows up only when the connection is in trouble      |
+| `_shared/secret/SecretCard`                           | a face-down card, visible only while held            |
+| `_shared/live/HostActions`, `PhoneStage`, `LiveBoard` | the host's buttons, a phone screen, the big screen   |
+| `feedback(cue)`                                       | sound and vibration, muted by `SoundToggle`          |
 
 ### The brand mark has one source
 
