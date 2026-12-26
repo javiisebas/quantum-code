@@ -23,7 +23,6 @@ export const pistaUnicaManifest: GameManifest = {
     maxPlayers: 10,
     players: '3–10',
     duration: '20 min',
-    secrecy: 'per-player',
     needsSharedScreen: false,
     howTo: [
         'En cada carta, uno adivina y los demás ven la palabra en su móvil.',

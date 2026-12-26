@@ -9,9 +9,10 @@ import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { BiSolidHeart } from 'react-icons/bi';
 import { useCue } from '../_shared/live/use-cue';
+import { listNames, pointsLabel } from '../_shared/text';
 import { countOf, Favourite, GarabatoState, Option, standings } from './domain';
 import { SketchView } from './Drawing';
-import { acc, listNames, pointsLabel } from './look';
+import { acc } from './look';
 
 /** Pieces the shared board and every phone draw the same way. */
 

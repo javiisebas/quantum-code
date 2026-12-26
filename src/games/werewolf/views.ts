@@ -1,5 +1,6 @@
 import type { LivePlayer } from '../_shared/live/live-session';
-import { type Either, eitherOf, listNames, taleOf } from './content';
+import { listNames } from '../_shared/text';
+import { type Either, eitherOf, taleOf } from './content';
 import {
     type Answers,
     BLANK,

@@ -7,10 +7,11 @@ delete process.env.UPSTASH_REDIS_KV_REST_API_URL;
 delete process.env.UPSTASH_REDIS_KV_REST_API_TOKEN;
 
 import { describe, expect, it, vi } from 'vitest';
-import { buildSpyfall } from '@/games/spyfall/domain';
+import { gameManifests } from '@/games/registry';
 import { claimSeat, readRoom, reserveCode, writeRoomIfAbsent } from '@/platform/room/room-store';
 import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
 import { DELETE, GET, POST } from './route';
+import { GET as GET_PRIVATE, PUT as PUT_PRIVATE } from './private/route';
 import { POST as CLAIM_SEAT } from './seat/route';
 
 /**
@@ -26,14 +27,12 @@ vi.mock('next/server', async (importOriginal) => ({
 
 /**
  * HTTP-boundary security tests for the generic room endpoint — the layer an attacker actually
- * reaches. The store's capability/projection primitives are unit-tested in
- * `platform/room/room-store.test.ts` and each game's `domain.test.ts`; here we pin the ROUTE's
+ * reaches. The store's capability primitives are unit-tested in
+ * `platform/room/room-store.test.ts`; here we pin the ROUTE's
  * own guarantees on top of them:
  *
- *   1. a per-seat-secret game's full deal is NEVER handed back by POST to a non-creator (the
- *      `created:false` "resume" leak — knowing the code is enough to defeat the seal otherwise);
- *   2. a per-seat GET returns only the caller seat's projected slice, and only with that seat's
- *      token;
+ *   1. the room payload, which anyone with the code can read, never holds a secret;
+ *   2. a seat's private slice is written only by the host and read only with that seat's token;
  *   3. one code names one room across the arcade — resuming a code another game owns is refused;
  *   4. DELETE is host-authoritative — it was the lone unauthenticated mutation, and it both wipes
  *      the room and frees its code;
@@ -55,13 +54,30 @@ const postJson = (game: string, body: unknown) =>
         ctx(game),
     );
 
-const getRoom = (game: string, code: number, seat?: number, token?: string) => {
-    const url = new URL(`http://test/api/room/${game}`);
-    url.searchParams.set('code', String(code));
-    if (seat !== undefined) url.searchParams.set('seat', String(seat));
-    const init = token ? { headers: { [SEAT_TOKEN_HEADER]: token } } : undefined;
-    return GET(new Request(url.toString(), init), ctx(game));
-};
+const getRoom = (game: string, code: number) =>
+    GET(new Request(`http://test/api/room/${game}?code=${code}`), ctx(game));
+
+const putPrivate = (game: string, code: number, seat: number, value: unknown, token?: string) =>
+    PUT_PRIVATE(
+        new Request(`http://test/api/room/${game}/private`, {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                ...(token ? { [HOST_TOKEN_HEADER]: token } : {}),
+            },
+            body: JSON.stringify({ code, round: 1, seat, value }),
+        }),
+        ctx(game),
+    );
+
+const getPrivate = (game: string, code: number, seat: number, token?: string) =>
+    GET_PRIVATE(
+        new Request(
+            `http://test/api/room/${game}/private?code=${code}&round=1&seat=${seat}`,
+            token ? { headers: { [SEAT_TOKEN_HEADER]: token } } : undefined,
+        ),
+        ctx(game),
+    );
 
 const deleteRoom = (game: string, code: number, hostToken?: string) => {
     const url = `http://test/api/room/${game}?code=${code}`;
@@ -82,102 +98,72 @@ const claimSeatRoute = (game: string, code: number) =>
         ctx(game),
     );
 
-describe('POST /api/room/[game] — resume must not leak an existing per-seat deal', () => {
-    it('withholds the stored deal from a non-creator resuming a per-seat-secret room', async () => {
-        const code = 310001;
-        const deal = buildSpyfall(4); // { location, roleBySeat[4], spySeat }
-        await reserveCode(code, 'spyfall');
-        const seeded = await writeRoomIfAbsent('spyfall', code, deal);
-        expect(seeded.created).toBe(true);
+const LIVE = { kind: 'live' };
 
-        // An attacker who learned the code (e.g. via GET /api/join/<code>) posts a well-formed
-        // spyfall payload of their own AT that code — a "resume". The room already exists, so this
-        // caller did not create it: it must get back NO host token and, crucially, NO stored deal.
-        const res = await postJson('spyfall', { code, payload: buildSpyfall(4) });
+const openRoom = async (game: string, code: number): Promise<string> => {
+    await reserveCode(code, game);
+    const { hostToken } = await writeRoomIfAbsent(game, code, LIVE);
+    if (!hostToken) throw new Error('The room already existed');
+    return hostToken;
+};
+
+describe('POST /api/room/[game] — the payload is public, so it can hold nothing', () => {
+    it.each(gameManifests.map(({ id }) => id))(
+        '%s refuses anything besides the marker',
+        async (id) => {
+            expect((await postJson(id, { payload: { ...LIVE, spySeat: 3 } })).status).toBe(400);
+            expect((await postJson(id, { payload: { spySeat: 3 } })).status).toBe(400);
+        },
+    );
+
+    it('resumes a room without minting its host token again', async () => {
+        await openRoom('sintonia', 310001);
+        const res = await postJson('sintonia', { code: 310001, payload: LIVE });
         expect(res.status).toBe(200);
-        const json = (await res.json()) as { code: number; value: unknown; hostToken: unknown };
-        expect(json.code).toBe(code);
-        expect(json.hostToken).toBeNull();
-        // The seal: the spy's seat and the whole role table stay server-side.
-        expect(json.value).toBeNull();
-
-        // And the genuine deal is untouched by the attacker's write (create-if-absent).
-        expect(await readRoom('spyfall', code)).toEqual(deal);
-    });
-
-    it('still returns the value on resume for a shared/live game (fix is scoped to sealed games)', async () => {
-        const code = 310002;
-        await reserveCode(code, 'sintonia');
-        await writeRoomIfAbsent('sintonia', code, { kind: 'live' });
-
-        // Sintonía keeps no secret in its room payload (no `projectForSeat`), so resuming it must
-        // behave exactly as before — the value comes back so the host reconverges on the room.
-        const res = await postJson('sintonia', { code, payload: { kind: 'live' } });
-        expect(res.status).toBe(200);
-        const json = (await res.json()) as { value: unknown };
-        expect(json.value).toEqual({ kind: 'live' });
+        expect(await res.json()).toEqual({ code: 310001, value: LIVE, hostToken: null });
     });
 
     it('refuses to resume a code another game already owns (one code = one room)', async () => {
-        const code = 310003;
-        await reserveCode(code, 'spyfall');
+        await reserveCode(310003, 'spyfall');
         // A different game presenting the same six digits would break the arcade-wide identity a
         // join code now carries; the route must 409 rather than hand the code to a second room.
-        const res = await postJson('sintonia', { code, payload: { kind: 'live' } });
-        expect(res.status).toBe(409);
+        expect((await postJson('sintonia', { code: 310003, payload: LIVE })).status).toBe(409);
     });
 });
 
-describe('GET /api/room/[game] — a per-seat read is sealed and seat-token gated', () => {
-    it('returns only the caller seat’s projected slice, never the full deal', async () => {
-        const code = 310010;
-        const deal = buildSpyfall(5);
-        await reserveCode(code, 'spyfall');
-        await writeRoomIfAbsent('spyfall', code, deal);
-        const claim = await claimSeat('spyfall', code); // seat 1 + its token
+describe('GET /api/room/[game]', () => {
+    it('returns the marker of a room, or null for an unknown code', async () => {
+        await openRoom('spyfall', 310010);
+        expect(await (await getRoom('spyfall', 310010)).json()).toEqual(LIVE);
+        expect(await (await getRoom('spyfall', 310099)).json()).toBeNull();
+    });
+});
 
-        const res = await getRoom('spyfall', code, claim.seat, claim.token);
-        expect(res.status).toBe(200);
-        const view = (await res.json()) as Record<string, unknown>;
-        // Exactly this seat's view — spy or player — and NOTHING that names another seat.
-        expect(['spy', 'player']).toContain(view.kind);
-        expect('roleBySeat' in view).toBe(false);
-        expect('spySeat' in view).toBe(false);
+describe('/api/room/[game]/private — a secret is sealed to its seat', () => {
+    const SECRET = { place: 'El faro', role: 'espía' };
+
+    it('only the host writes it and only that seat reads it', async () => {
+        const code = 310020;
+        const hostToken = await openRoom('spyfall', code);
+        const ana = await claimSeat('spyfall', code);
+        const bea = await claimSeat('spyfall', code);
+
+        expect((await putPrivate('spyfall', code, ana.seat, SECRET)).status).toBe(401);
+        expect((await putPrivate('spyfall', code, ana.seat, SECRET, bea.token)).status).toBe(401);
+        expect((await putPrivate('spyfall', code, ana.seat, SECRET, hostToken)).status).toBe(200);
+
+        const own = await getPrivate('spyfall', code, ana.seat, ana.token);
+        expect(await own.json()).toEqual({ value: SECRET });
+        expect((await getPrivate('spyfall', code, ana.seat, bea.token)).status).toBe(401);
+        expect((await getPrivate('spyfall', code, ana.seat)).status).toBe(401);
+        const other = await getPrivate('spyfall', code, bea.seat, bea.token);
+        expect(await other.json()).toEqual({ value: null });
     });
 
-    it('401s a seat token presented for a DIFFERENT seat', async () => {
-        const code = 310011;
-        await reserveCode(code, 'spyfall');
-        await writeRoomIfAbsent('spyfall', code, buildSpyfall(5));
-        const a = await claimSeat('spyfall', code); // seat 1
-        const b = await claimSeat('spyfall', code); // seat 2
-
-        // Seat 1's token cannot read seat 2's slice, even though it is a real (different) token.
-        const res = await getRoom('spyfall', code, b.seat, a.token);
-        expect(res.status).toBe(401);
-    });
-
-    it('401s a per-seat read with no seat token', async () => {
-        const code = 310012;
-        await reserveCode(code, 'spyfall');
-        await writeRoomIfAbsent('spyfall', code, buildSpyfall(5));
-        const res = await getRoom('spyfall', code, 1);
-        expect(res.status).toBe(401);
-    });
-
-    it('400s a missing or out-of-range seat on a sealed read', async () => {
-        const code = 310013;
-        await reserveCode(code, 'spyfall');
-        await writeRoomIfAbsent('spyfall', code, buildSpyfall(5));
-        expect((await getRoom('spyfall', code)).status).toBe(400); // no seat
-        expect((await getRoom('spyfall', code, 0, 'x')).status).toBe(400); // seat < 1
-        expect((await getRoom('spyfall', code, 25, 'x')).status).toBe(400); // seat > ceiling
-    });
-
-    it('returns null for an unknown code (no room to project, no token needed)', async () => {
-        const res = await getRoom('spyfall', 310099, 1, 'anything');
-        expect(res.status).toBe(200);
-        expect(await res.json()).toBeNull();
+    it('400s a seat out of range', async () => {
+        await openRoom('spyfall', 310021);
+        expect((await getPrivate('spyfall', 310021, 0, 'x')).status).toBe(400);
+        expect((await getPrivate('spyfall', 310021, 25, 'x')).status).toBe(400);
     });
 });
 
@@ -224,7 +210,7 @@ describe('POST /api/room/[game]/seat — a seat can only be claimed in a room th
     it('hands out a seat + token in a room that exists', async () => {
         const code = 320010;
         await reserveCode(code, 'spyfall');
-        await writeRoomIfAbsent('spyfall', code, buildSpyfall(4));
+        await writeRoomIfAbsent('spyfall', code, LIVE);
 
         const res = await claimSeatRoute('spyfall', code);
         expect(res.status).toBe(200);

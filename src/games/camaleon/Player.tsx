@@ -15,6 +15,7 @@ import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStag
 import { useCue } from '../_shared/live/use-cue';
 import { useGameState } from '../_shared/live/use-game-state';
 import { SecretCard } from '../_shared/secret/SecretCard';
+import { listNames, pointsLabel } from '../_shared/text';
 import { Board } from './Board';
 import {
     type CamaleonState,
@@ -25,7 +26,7 @@ import {
     speakingSeat,
     standings,
 } from './domain';
-import { acc, listNames, pointsLabel } from './look';
+import { acc } from './look';
 import { CAMALEON_ID, camaleonManifest } from './manifest';
 import { Heading, LastShot, nameOf, Result, Score, VoteClock } from './parts';
 import type { Topic } from './topic';

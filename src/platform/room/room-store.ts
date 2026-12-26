@@ -112,9 +112,8 @@ interface RoomStore {
     releaseCode(code: number, game: string): Promise<void>;
     /**
      * Atomically claim the next seat in a room, returning a 1-based seat number plus the
-     * secret token that proves ownership of it. Used by games where every player gets a
-     * distinct assignment: each device claims a unique seat and later proves it to read its
-     * own sealed slot / submit its own input.
+     * secret token that proves ownership of it. Each device claims a unique seat and later
+     * proves it to read its private slice and submit its own input.
      */
     claimSeat(namespace: string, code: number): Promise<SeatClaim>;
     /** Whether `token` is the host token stored for this room. */

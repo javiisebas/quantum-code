@@ -22,7 +22,6 @@ export const undercoverManifest: GameManifest = {
     maxPlayers: 12,
     players: '3–12',
     duration: '15 min',
-    secrecy: 'per-player',
     needsSharedScreen: false,
     howTo: [
         'Tu móvil te da una palabra. Casi todos tenéis la misma; los impostores, una parecida. Nadie te dice cuál es la tuya.',

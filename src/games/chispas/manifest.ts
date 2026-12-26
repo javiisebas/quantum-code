@@ -20,7 +20,6 @@ export const chispasManifest: GameManifest = {
     maxPlayers: 10,
     players: '3–10',
     duration: '15 min',
-    secrecy: 'per-player',
     // Prompts, answers, votes and results all reach the phones; the board only makes them bigger.
     needsSharedScreen: false,
     howTo: [

@@ -14,8 +14,9 @@ Es un modelo de **capacidades**, no de sesiones:
 - **`seatToken`** — se acuña al reclamar asiento, y solo lo recibe ese dispositivo. Autoriza: enviar
   el input de _ese_ asiento y leer _su_ porción sellada.
 - Los tokens viajan **en cabeceras**, nunca en la URL (no acaban en logs ni en el `Referer`).
-- Los juegos de secreto por asiento **proyectan** el payload (`projectForSeat`): el servidor nunca
-  manda a un móvil el trozo de otro.
+- El **payload de sala es público** para quien tenga el código y solo admite `{ kind: 'live' }`: el
+  servidor rechaza cualquier otra cosa. Los secretos van por `/private`, uno por asiento: los escribe
+  el anfitrión y los lee solo el `seatToken` de ese asiento.
 
 Conocer el código de sala te permite **unirte**. No te permite nada más.
 
@@ -27,7 +28,8 @@ Conocer el código de sala te permite **unirte**. No te permite nada más.
    la ruta reenviaba tal cual: para los cuatro juegos de roles ocultos eso es _toda la baraja_ (el rol
    de cada asiento y quién es el espía/impostor/lobo). Sin token de host ni de asiento. El `GET`
    proyectaba con cuidado; el `POST` era una puerta lateral que se lo saltaba entero.
-   **Ahora:** un juego con `projectForSeat` nunca devuelve el payload almacenado a quien no creó la sala.
+   **Ahora:** el payload de sala no lleva secretos en ningún juego (ver «El modelo»), así que no hay
+   baraja que devolver.
 
 2. **ALTO — `DELETE` no tenía autorización ninguna.** Era la única mutación sin token (todas sus
    hermanas sí lo exigen), y borra la sala _y libera el código_: cualquiera con el código podía cargarse
@@ -62,10 +64,3 @@ siempre acierta un código vivo (→ 200); un barredor falla casi siempre (→ 4
 fallos / 10 min) y **fail-open** ante cualquier error del store: si el limitador se cae, la app sigue
 funcionando. Eso estrangula un barrido de origen único muy por debajo del TTL del código sin tocar el
 tráfico legítimo.
-
-## Pendiente de revisar (preexistente, fuera del alcance de hoy)
-
-**Código Secreto es `secrecy: 'shared'`** y devuelve su tablero completo (`roles` + `words`)
-públicamente por código, por diseño: los espías leen el mismo mapa. Si el mapa de colores debiera ser
-**solo para los espías** y no para cualquiera que tenga el código, ese `GET` es una fuga aparte, anterior
-a este refactor. Es una decisión de producto: hoy el código _es_ la credencial de espía.

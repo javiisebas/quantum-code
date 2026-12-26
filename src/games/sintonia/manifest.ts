@@ -22,7 +22,6 @@ export const sintoniaManifest: GameManifest = {
     maxPlayers: 10,
     players: '3–10',
     duration: '15 min',
-    secrecy: 'per-player',
     // Every needle lives on a phone, so the board is a nicety and not an instrument.
     needsSharedScreen: false,
     howTo: [

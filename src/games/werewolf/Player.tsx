@@ -15,7 +15,7 @@ import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStag
 import { useCue } from '../_shared/live/use-cue';
 import { useGameState } from '../_shared/live/use-game-state';
 import { SecretCard } from '../_shared/secret/SecretCard';
-import { listNames } from './content';
+import { listNames } from '../_shared/text';
 import { BLANK, type DawnMove, type PhoneInput } from './domain';
 import { acc, cardLabel } from './look';
 import { WEREWOLF_ID, werewolfManifest } from './manifest';

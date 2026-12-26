@@ -13,7 +13,7 @@
  *    per-seat private state. Rides the host's existing localStorage room record — losing it
  *    means starting a fresh room, exactly like losing the persisted code does today.
  *  - seatToken: minted when a device claims a seat (POST /seat); only that device receives it.
- *    Required to submit that seat's input and to read that seat's sealed/private data. Rides
+ *    Required to submit that seat's input and to read that seat's private data. Rides
  *    the same localStorage entry that already stores the seat number, so its lifecycle — and
  *    the "cleared storage ⇒ new seat" behaviour — is unchanged.
  *

@@ -29,7 +29,6 @@ export const werewolfManifest: GameManifest = {
     maxPlayers: 18,
     players: '5–18',
     duration: '25 min',
-    secrecy: 'per-player',
     needsSharedScreen: false,
     howTo: [
         'Cada móvil recibe una carta secreta: lobo, aldeano o un personaje con poderes. Nadie narra: lo hace la app.',

@@ -5,6 +5,7 @@ import { Countdown } from '@/platform/ui/Countdown';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { Surface } from '@/platform/ui/Surface';
 import { ClassnameHelper } from '@/platform/util/classnames';
+import { hitsLabel } from '../_shared/text';
 import { motion } from 'framer-motion';
 import type { Card } from './content';
 import {
@@ -16,7 +17,7 @@ import {
     SinDecirloState,
     TEAMS,
 } from './domain';
-import { hitsLabel, OUTCOME_LOOK, signed, TEAM_LOOK } from './look';
+import { OUTCOME_LOOK, signed, TEAM_LOOK } from './look';
 
 /** Pieces that the shared board and the phones draw the same way. */
 

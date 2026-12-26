@@ -68,7 +68,7 @@ describe('signal stream', () => {
     });
 
     it('says the room was closed, whatever was asked for, and ends', async () => {
-        const { next } = open(['presence']);
+        const { next } = open(['inputs']);
         await next();
         emitRoomSignal(NS, CODE, { type: 'closed' });
         expect(await next()).toBe('event: closed\ndata: {}\n\n');

@@ -9,6 +9,7 @@ import type { LiveSession } from '../_shared/live/live-session';
 import { LiveLobby } from '../_shared/live/LiveLobby';
 import { LiveManifestProvider } from '../_shared/live/PhoneStage';
 import { useCue } from '../_shared/live/use-cue';
+import { listNames } from '../_shared/text';
 import { bombaContent } from './content';
 import {
     BombaState,
@@ -21,7 +22,7 @@ import {
     winnersOf,
 } from './domain';
 import { HostControls } from './HostControls';
-import { acc, listNames, loserLine, resultOf } from './look';
+import { acc, loserLine, resultOf } from './look';
 import { BOMBA_ID, bombaManifest } from './manifest';
 import { Bomb, Boom, Crew, PromptBlock, Ready } from './parts';
 import { BombaPhoneView } from './Player';

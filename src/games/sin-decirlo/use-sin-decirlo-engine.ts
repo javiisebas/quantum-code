@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useMemo } from 'react';
 import type { LiveSession } from '../_shared/live/live-session';
 import { useEngineReducer } from '../_shared/live/use-engine-reducer';
+import { useTimeUp } from '../_shared/live/use-time-up';
 import type { Card } from './content';
 import {
     afterTurn,
@@ -35,7 +36,6 @@ import {
     TurnSecret,
 } from './domain';
 import { SIN_DECIRLO_ID } from './manifest';
-import { useTimeUp } from './use-time-up';
 
 /**
  * Sin decirlo's engine, with no screen attached: it reads the phones, runs the rules and publishes.

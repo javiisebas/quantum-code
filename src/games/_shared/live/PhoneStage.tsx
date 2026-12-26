@@ -27,8 +27,7 @@ import { BackToLobbyAction } from './host-session';
  * 2. It was the ONE screen in the arcade with no `<TopBar>` at all — and, worse, the one screen
  *    that capped the PAGE (`max-w-md`) rather than its content. So the player holding a phone in
  *    Chispas had no way home, no way to re-read the rules mid-round, and nothing naming the game
- *    they were in — while the player holding a phone in Spyfall (`SecretCardScreen`) had all
- *    three. Same product, same device, two different shells. Now there is one.
+ *    they were in. Now there is one shell.
  *
  * The manifest arrives by CONTEXT rather than as a prop because `LivePlayerShell` already knows
  * it and the games render `<PhoneStage>` from a dozen different phase components: threading a

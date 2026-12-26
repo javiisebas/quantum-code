@@ -1,12 +1,9 @@
 import { accentOf } from '../_shared/accents';
+import { listNames } from '../_shared/text';
 import { hitsOf, livesOf, losersOf, Standing, Table, winnersOf } from './domain';
 import { bombaManifest } from './manifest';
 
 export const acc = accentOf(bombaManifest.accent);
-
-/** «Ana, Bea y Carlos». */
-export const listNames = (names: string[]): string =>
-    names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`;
 
 export const hitsLabel = (hits: number): string =>
     hits === 0 ? 'Ni un bombazo' : hits === 1 ? '1 bombazo' : `${hits} bombazos`;

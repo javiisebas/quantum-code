@@ -30,7 +30,7 @@ import { emitRoomSignal } from './signal-bus';
 
 const TTL_SECONDS = 6 * 60 * 60; // 6h — live games are ephemeral; long enough for a party.
 
-// Same credential resolution as room-store / presence-store (kept local so this module
+// Same credential resolution as room-store (kept local so this module
 // has no cross-store coupling; a shared resolver is a future cleanup for all three).
 const CREDENTIAL_ENV_PAIRS: readonly [string, string][] = [
     ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN'],

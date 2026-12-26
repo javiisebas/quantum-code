@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useMemo } from 'react';
 import type { LiveSession } from '../_shared/live/live-session';
 import { useEngineReducer } from '../_shared/live/use-engine-reducer';
+import { useTimeUp } from '../_shared/live/use-time-up';
 import {
     cardsSpent,
     cluesPerPlayer,
@@ -31,7 +32,6 @@ import {
     wordsPerCard,
 } from './domain';
 import { PISTA_UNICA_ID } from './manifest';
-import { useTimeUp } from './use-time-up';
 
 /** Long enough to see the last answer land before the phase moves on. */
 const SETTLE_MS = 800;
@@ -89,7 +89,9 @@ export function usePistaEngine(session: LiveSession<string>) {
 
     // --- and how that moves the game on ---
 
-    const timeUp = useTimeUp(game.endsAt, phase === 'clues' ? GRACE_MS : 0);
+    const timeUp = useTimeUp(
+        game.endsAt === null ? null : game.endsAt + (phase === 'clues' ? GRACE_MS : 0),
+    );
     const everyoneIn = expectedGivers(game).every(({ seat }) => ready.includes(seat));
 
     const choice = phase === 'choose' ? said(picker) : null;

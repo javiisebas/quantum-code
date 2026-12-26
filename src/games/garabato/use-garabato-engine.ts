@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useMemo } from 'react';
 import type { LiveSession } from '../_shared/live/live-session';
 import { useEngineReducer } from '../_shared/live/use-engine-reducer';
+import { useTimeUp } from '../_shared/live/use-time-up';
 import {
     allReady,
     answerersOf,
@@ -34,7 +35,6 @@ import {
     tidyTitle,
 } from './domain';
 import { GARABATO_ID } from './manifest';
-import { useTimeUp } from './use-time-up';
 
 /** Long enough to change one's mind, or to see the last tick appear. */
 const SETTLE_MS = 800;

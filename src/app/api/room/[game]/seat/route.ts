@@ -6,9 +6,8 @@ import { NextResponse } from 'next/server';
 /**
  * Claim the next seat in a room: `POST /api/room/[game]/seat  { code }`.
  *
- * Used by per-player-secret games (Spyfall, Undercover, …) where each phone must
- * receive a distinct assignment: the atomic counter hands every device a unique
- * 1-based seat number, which the game maps to a slot of the published payload.
+ * The atomic counter hands every device a unique 1-based seat number, and with it the token
+ * that proves the seat is theirs.
  */
 
 type RouteContext = { params: Promise<{ game: string }> };

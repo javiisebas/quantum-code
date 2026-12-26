@@ -37,14 +37,5 @@ export const OUTCOME_LOOK: Record<Outcome, { mark: string; label: string; chip: 
     buzz: { mark: '✕', label: '¡Alto!', chip: 'bg-rose-500/15 text-rose-200 ring-rose-400/40' },
 };
 
-/** «Ana, Bea y Carlos». */
-export const listNames = (names: string[]): string =>
-    names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`;
-
-export const pointsLabel = (points: number): string =>
-    Math.abs(points) === 1 ? `${points} punto` : `${points} puntos`;
-
-export const hitsLabel = (hits: number): string => (hits === 1 ? '1 acierto' : `${hits} aciertos`);
-
 export const signed = (points: number): string =>
     points > 0 ? `+${points}` : points < 0 ? `−${-points}` : '0';

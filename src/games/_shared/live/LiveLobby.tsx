@@ -10,7 +10,6 @@ import { claimSeat, deleteRoom, openRoom, resumeRoom } from '@/platform/room/roo
 import type { SeatClaim } from '@/platform/room/tokens';
 import { useLiveInputs, usePublishedState } from '@/platform/room/use-live-room';
 import { isSeatClaim, seatStorageKey } from '@/platform/room/use-player-room';
-import { useHeartbeat } from '@/platform/room/use-presence';
 import { Button } from '@/platform/ui/Button';
 import { ConfirmModal } from '@/platform/ui/ConfirmModal';
 import { ErrorBoundary } from '@/platform/ui/ErrorBoundary';
@@ -154,8 +153,6 @@ function LiveRoom<T>({
     const [pollReady, setPollReady] = useState(false);
 
     useWakeLock(phase === 'lobby' || phase === 'started');
-    // A playing host is one more phone in the room, so it is counted like one.
-    useHeartbeat({ game, code: hostSeat ? code : null });
 
     const forgetGame = useCallback(() => {
         LocalStorageHelper.removeLocalStorageItem(sessionKey(game));

@@ -19,7 +19,6 @@ export const codenamesManifest: GameManifest = {
     maxPlayers: 12,
     players: '4–12',
     duration: '15 min',
-    secrecy: 'per-player',
     // The 25-word board is where both teams look, argue and point.
     needsSharedScreen: true,
     howTo: [

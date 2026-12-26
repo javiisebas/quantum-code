@@ -23,7 +23,6 @@ export const spyfallManifest: GameManifest = {
     maxPlayers: 12,
     players: '3–12',
     duration: '10 min',
-    secrecy: 'per-player',
     needsSharedScreen: false,
     howTo: [
         'Tu móvil te dice dónde estáis y qué pintas tú allí… salvo si eres el espía, que no sabe nada.',

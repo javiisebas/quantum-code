@@ -25,7 +25,6 @@ export const sinDecirloManifest: GameManifest = {
     maxPlayers: 12,
     players: '4–12',
     duration: '20 min',
-    secrecy: 'per-player',
     needsSharedScreen: false,
     howTo: [
         'Os repartís en dos equipos y os turnáis para describir.',

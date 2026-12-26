@@ -86,9 +86,9 @@ describe('opening and sharing', () => {
     it('reopens for a channel it was not carrying, leaving a single connection', () => {
         const { connection, connect, sources, last, openOnes } = setUp();
         connect('inputs');
-        connection.join('presence');
+        connection.join('state');
         vi.advanceTimersByTime(0);
-        expect(last().channels).toEqual(['inputs', 'presence']);
+        expect(last().channels).toEqual(['inputs', 'state']);
         expect(sources).toHaveLength(2);
         expect(openOnes()).toBe(1);
     });

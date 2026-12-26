@@ -9,39 +9,30 @@ import {
     releaseCode,
     reserveCode,
     verifyHost,
-    verifySeat,
     writeRoomIfAbsent,
 } from '@/platform/room/room-store';
-import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
+import { HOST_TOKEN_HEADER } from '@/platform/room/tokens';
 import { NextResponse, after } from 'next/server';
 
 /**
  * Generic room endpoint shared by every game: `/api/room/[game]`.
  *
- *   GET    ?code= [&seat=] → the room's payload, or null when unknown. For per-player-secret
- *                            games (a `projectForSeat`) it returns ONLY the caller's seat slice,
- *                            gated by that seat's token, so no phone sees another seat's secret.
+ *   GET    ?code=          → the room's payload, or null when unknown
  *   POST   {code,payload}  → atomically create-if-absent; returns { value, hostToken }
  *   DELETE ?code=          → release the room
  *
- * The game id in the path selects the Redis namespace, payload validator and seat projector
- * from the server registry, so one route serves all games while each seals its own secrets.
+ * The game id in the path selects the Redis namespace and payload validator from the server
+ * registry, so one route serves all games. The payload is public to whoever has the code and
+ * never holds a secret: those travel through `/private`, sealed per seat.
  */
 
 type RouteContext = { params: Promise<{ game: string }> };
-
-const MAX_SEAT = 24; // matches the room-store seat ceiling.
 
 const unknownGame = (game: string) =>
     NextResponse.json({ error: `Unknown game: ${game}` }, { status: 404 });
 
 const invalidCode = () =>
     NextResponse.json({ error: 'Invalid or missing code parameter' }, { status: 400 });
-
-const parseIntField = (raw: unknown): number | null => {
-    const n = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number(raw) : NaN;
-    return Number.isInteger(n) ? n : null;
-};
 
 export async function GET(request: Request, { params }: RouteContext) {
     const { game } = await params;
@@ -55,21 +46,6 @@ export async function GET(request: Request, { params }: RouteContext) {
     try {
         const payload = await readRoom(mod.namespace, code);
         if (payload === null) return NextResponse.json(null);
-
-        // Per-player-secret games: hand back ONLY this seat's projected slice, and only to the
-        // device that owns the seat. Shared games (Codenames) and live games (no projector)
-        // return the full payload — they carry no per-seat secret to leak.
-        if (mod.projectForSeat) {
-            const seat = parseIntField(url.searchParams.get('seat'));
-            if (seat === null || seat < 1 || seat > MAX_SEAT) {
-                return NextResponse.json({ error: 'Invalid or missing seat' }, { status: 400 });
-            }
-            const token = request.headers.get(SEAT_TOKEN_HEADER);
-            if (!token || !(await verifySeat(mod.namespace, code, seat, token))) {
-                return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-            }
-            return NextResponse.json(mod.projectForSeat(payload, seat));
-        }
 
         return NextResponse.json(payload);
     } catch (error: unknown) {
@@ -140,15 +116,7 @@ export async function POST(request: Request, { params }: RouteContext) {
         if (created) {
             after(() => emitRoomEvent({ type: 'room.created', game, code: roomCode }));
         }
-        // A per-seat-secret game's full deal (every seat's role/word/target) must NEVER leave the
-        // server unprojected — that is the whole point of `projectForSeat` + seat tokens, which the
-        // GET path enforces. On CREATE the value is just this caller's own submission echoed back,
-        // but a `created:false` result means the room already existed and THIS caller did not create
-        // it, so returning the STORED payload would hand whoever knows the code every seat's secret
-        // via a POST "resume" — bypassing the seal entirely. Withhold it in that case: the real host
-        // keeps its own persisted copy (and ignores this field on resume), so no flow needs it back.
-        const value = created || !mod.projectForSeat ? stored : null;
-        return NextResponse.json({ code: roomCode, value, hostToken });
+        return NextResponse.json({ code: roomCode, value: stored, hostToken });
     } catch (error: unknown) {
         console.error(`Failed to save ${game} room:`, error);
         return NextResponse.json({ error: 'Failed to save room' }, { status: 500 });

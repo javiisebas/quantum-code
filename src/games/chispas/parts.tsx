@@ -10,8 +10,9 @@ import { ClassnameHelper } from '@/platform/util/classnames';
 import { motion } from 'framer-motion';
 import { useMemo } from 'react';
 import { useCue } from '../_shared/live/use-cue';
+import { listNames, votesLabel } from '../_shared/text';
 import { Beat, ChispasState, revealBeats, RevealedAnswer, revealLength } from './domain';
-import { acc, listNames, votesLabel } from './look';
+import { acc } from './look';
 import { usePassed } from './use-passed';
 
 /** Pieces both halves of Chispas, the shared board and every phone, draw the same way. */

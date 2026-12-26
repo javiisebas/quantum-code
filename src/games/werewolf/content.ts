@@ -1,4 +1,5 @@
 import type { GameContent } from '../types';
+import { listNames } from '../_shared/text';
 
 /**
  * The deck is the question every phone without a power answers at night, always by pointing at a
@@ -285,10 +286,6 @@ const TALES = {
 export const TALE_COUNTS = Object.fromEntries(
     Object.entries(TALES).map(([kind, lines]) => [kind, lines.length]),
 );
-
-/** «Ana, Bea y Carlos». */
-export const listNames = (names: readonly string[]): string =>
-    names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`;
 
 /**
  * The seed changes with each game and the day with each night, so a line cannot come up twice

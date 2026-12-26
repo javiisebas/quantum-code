@@ -1,4 +1,5 @@
 import { accentOf } from '../_shared/accents';
+import { listNames } from '../_shared/text';
 import type { Role, Winner } from './domain';
 import { undercoverManifest } from './manifest';
 
@@ -15,14 +16,6 @@ export const WINNER_LOOK: Record<Winner, { emoji: string; title: string }> = {
     impostors: { emoji: '🎭', title: 'Gana el bando impostor' },
     white: { emoji: '👻', title: 'Gana Mr. White' },
 };
-
-/** «Ana, Bea y Carlos». */
-export const listNames = (names: string[], joiner: 'y' | 'o' = 'y'): string =>
-    names.length < 2
-        ? (names[0] ?? '')
-        : `${names.slice(0, -1).join(', ')} ${joiner} ${names.at(-1)}`;
-
-export const votesLabel = (votes: number): string => (votes === 1 ? '1 voto' : `${votes} votos`);
 
 /** «Falta Ana», «Faltan Ana y Leo», «Faltan 5»: named while the list is short enough to hurry. */
 export const missingLabel = (names: string[]): string => {

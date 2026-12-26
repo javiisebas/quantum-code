@@ -17,7 +17,6 @@ export const garabatoManifest: GameManifest = {
     maxPlayers: 10,
     players: '3–10',
     duration: '20 min',
-    secrecy: 'per-player',
     needsSharedScreen: false,
     howTo: [
         'Cada uno recibe en su móvil una frase absurda y la dibuja con el dedo, como pueda. Sin letras ni números.',

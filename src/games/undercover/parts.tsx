@@ -6,10 +6,11 @@ import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { PlayerChip, PlayerChips } from '@/platform/ui/PlayerChips';
 import { Surface } from '@/platform/ui/Surface';
 import { ClassnameHelper } from '@/platform/util/classnames';
+import { listNames, votesLabel } from '../_shared/text';
 import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { ImpostorState, Role, standings, Truth } from './domain';
-import { acc, listNames, ROLE_LOOK, votesLabel, WINNER_LOOK } from './look';
+import { acc, ROLE_LOOK, WINNER_LOOK } from './look';
 
 /** Pieces both halves of Impostor, the board and every phone, draw the same way. */
 

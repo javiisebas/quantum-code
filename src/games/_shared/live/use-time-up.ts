@@ -17,21 +17,30 @@ export function useTimeUp(endsAt: number | null, catchUpMs = 0): boolean {
     useEffect(() => {
         if (endsAt === null) return;
         let timer: number | undefined;
-        let caughtUp = catchUpMs === 0;
+        let caughtUpAt: number | null = null;
         const check = () => {
             window.clearTimeout(timer);
-            const left = endsAt - serverNow();
-            if (left > 0) {
-                timer = window.setTimeout(check, left);
-            } else if (!caughtUp && left < -LATE_MS) {
-                caughtUp = true;
-                timer = window.setTimeout(() => setOver(endsAt), catchUpMs);
-            } else {
-                setOver(endsAt);
+            const now = serverNow();
+            if (now < endsAt) {
+                timer = window.setTimeout(check, endsAt - now);
+                return;
             }
+            if (catchUpMs > 0 && now - endsAt > LATE_MS) caughtUpAt ??= now + catchUpMs;
+            if (caughtUpAt !== null && now < caughtUpAt) {
+                timer = window.setTimeout(check, caughtUpAt - now);
+                return;
+            }
+            setOver(endsAt);
         };
         check();
-        return () => window.clearTimeout(timer);
+        // A sleeping phone freezes the timer; coming back is what has to catch up.
+        document.addEventListener('visibilitychange', check);
+        window.addEventListener('pageshow', check);
+        return () => {
+            window.clearTimeout(timer);
+            document.removeEventListener('visibilitychange', check);
+            window.removeEventListener('pageshow', check);
+        };
     }, [endsAt, catchUpMs]);
     return endsAt !== null && over === endsAt;
 }

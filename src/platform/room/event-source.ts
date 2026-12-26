@@ -36,7 +36,7 @@ export const openEventSource = (
     source.addEventListener('state', (event) =>
         handlers.onSignal({ type: 'state', rev: numberIn(event.data, 'rev') }),
     );
-    for (const type of ['inputs', 'private', 'presence', 'closed'] as const) {
+    for (const type of ['inputs', 'private', 'closed'] as const) {
         source.addEventListener(type, () => handlers.onSignal({ type }));
     }
     // It retries by itself after a cut but gives up for good after a non-200, so retrying is the

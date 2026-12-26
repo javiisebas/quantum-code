@@ -12,6 +12,8 @@ import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
 import { useCue } from '../_shared/live/use-cue';
 import { useGameState } from '../_shared/live/use-game-state';
+import { useTimeUp } from '../_shared/live/use-time-up';
+import { listNames, pointsLabel } from '../_shared/text';
 import { Dial, Needle, Poles } from './Dial';
 import {
     guessersOf,
@@ -25,10 +27,9 @@ import {
     standings,
     teamMembers,
 } from './domain';
-import { acc, listNames, NEEDLE, NEEDLE_OTHER, pointsLabel, TEAM_LOOK } from './look';
+import { acc, NEEDLE, NEEDLE_OTHER, TEAM_LOOK } from './look';
 import { SINTONIA_ID, sintoniaManifest } from './manifest';
 import { Answers, ClueLine, leaders, Reveal, Score, TurnLabel } from './parts';
-import { useTimeUp } from './use-time-up';
 
 /** Sintonía phone: join + name, then this player's live view of the turn. */
 export function SintoniaPlayer({ code }: { code: number | null }) {

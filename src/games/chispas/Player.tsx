@@ -14,6 +14,7 @@ import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
 import { useCue } from '../_shared/live/use-cue';
 import { useGameState } from '../_shared/live/use-game-state';
+import { listNames, pointsLabel, votesLabel } from '../_shared/text';
 import { CheerBar } from './Cheers';
 import {
     CheerInput,
@@ -30,7 +31,7 @@ import {
     votesEach,
     WriteInput,
 } from './domain';
-import { acc, listNames, pointsLabel, votesLabel } from './look';
+import { acc } from './look';
 import { CHISPAS_ID, chispasManifest } from './manifest';
 import {
     BestAnswerLine,

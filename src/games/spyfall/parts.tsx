@@ -10,10 +10,11 @@ import { PlayerChips } from '@/platform/ui/PlayerChips';
 import { useRadioGroup } from '@/platform/ui/radio-group';
 import { Surface } from '@/platform/ui/Surface';
 import { ClassnameHelper } from '@/platform/util/classnames';
+import { listNames, pointsLabel } from '../_shared/text';
 import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { Accusation, HandResult, jurorsOf, SpyfallState, standings } from './domain';
-import { acc, listNames, nameOf, pointsLabel } from './look';
+import { acc, nameOf } from './look';
 
 /** The hand's clock. While it is stopped it shows what is left; without one, nothing. */
 export function Clock({ state, size }: { state: SpyfallState; size?: 'sm' | 'lg' }) {

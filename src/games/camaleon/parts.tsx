@@ -5,10 +5,11 @@ import { Countdown } from '@/platform/ui/Countdown';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { PlayerChips } from '@/platform/ui/PlayerChips';
 import { ClassnameHelper } from '@/platform/util/classnames';
+import { listNames } from '../_shared/text';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Board, type CellMark } from './Board';
 import { accusedOf, type CamaleonState, standings } from './domain';
-import { acc, listNames } from './look';
+import { acc } from './look';
 
 /** Pieces that the shared board and every phone draw the same way. */
 

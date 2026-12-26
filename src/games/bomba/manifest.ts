@@ -23,7 +23,6 @@ export const bombaManifest: GameManifest = {
     maxPlayers: 12,
     players: '3–12',
     duration: '10 min',
-    secrecy: 'per-player',
     // Every phone shows the category, who holds the bomb and its own button.
     needsSharedScreen: false,
     howTo: [

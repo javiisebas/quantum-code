@@ -7,7 +7,6 @@ delete process.env.UPSTASH_REDIS_KV_REST_API_URL;
 delete process.env.UPSTASH_REDIS_KV_REST_API_TOKEN;
 
 import { putInput, putPrivate, readState, writeState } from './live-store';
-import { heartbeat } from './presence-store';
 import { deleteRoom, writeRoomIfAbsent } from './room-store';
 import { emitRoomSignal, subscribeToRoom } from './signal-bus';
 import type { RoomSignal } from './signals';
@@ -47,7 +46,7 @@ describe('signal bus', () => {
         const other = heardIn(100001);
         leave?.();
         leave?.();
-        emitRoomSignal(NS, 100001, { type: 'presence' });
+        emitRoomSignal(NS, 100001, { type: 'inputs' });
         expect(heard).toEqual([]);
         expect(other).toHaveLength(1);
     });
@@ -86,14 +85,6 @@ describe('the stores announce their writes', () => {
         await putPrivate(NS, 100010, 1, 3, 'secreto');
         expect(heard).toEqual([{ type: 'state', rev: 7 }, { type: 'inputs' }, { type: 'private' }]);
         expect(await reads[0]).toEqual({ rev: 7, state: { phase: 'guess' } });
-    });
-
-    it('announces an arrival once, not every heartbeat', async () => {
-        const heard = heardIn(100011);
-        await heartbeat(NS, 100011, 'ana');
-        await heartbeat(NS, 100011, 'ana');
-        await heartbeat(NS, 100011, 'leo');
-        expect(heard).toEqual([{ type: 'presence' }, { type: 'presence' }]);
     });
 
     it('announces that the room was closed', async () => {

@@ -50,10 +50,6 @@ export const COLOR_NAME: Record<CardColor, string> = {
     assassin: 'asesino',
 };
 
-/** «Ana, Bea y Carlos». */
-export const listNames = (names: string[]): string =>
-    names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`;
-
 export const nameOf = (state: Pick<CodenamesState, 'players'>, seat: number): string =>
     state.players.find((player) => player.seat === seat)?.name ?? '';
 

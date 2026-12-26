@@ -10,9 +10,10 @@ import { ClassnameHelper } from '@/platform/util/classnames';
 import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import type { LivePlayer } from '../_shared/live/live-session';
+import { listNames, pointsLabel } from '../_shared/text';
 import { Dial, Needle } from './Dial';
 import { otherTeam, SintoniaState, Standing, standings, Team } from './domain';
-import { acc, listNames, NEEDLE, NEEDLE_OTHER, pointsLabel, TEAM_LOOK } from './look';
+import { acc, NEEDLE, NEEDLE_OTHER, TEAM_LOOK } from './look';
 
 /** Pieces both halves of Sintonía — the shared board and every phone — draw the same way. */
 

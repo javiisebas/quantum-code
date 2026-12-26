@@ -24,7 +24,6 @@ export const camaleonManifest: GameManifest = {
     maxPlayers: 12,
     players: '3–12',
     duration: '15 min',
-    secrecy: 'per-player',
     needsSharedScreen: false,
     howTo: [
         'Hay un tema con 16 palabras a la vista. Tu móvil te dice cuál es la secreta… salvo que seas el camaleón.',

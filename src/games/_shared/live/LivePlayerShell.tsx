@@ -6,7 +6,6 @@ import { useWakeLock } from '@/platform/device/use-wake-lock';
 import { LocalStorageHelper } from '@/platform/persistence/local-storage';
 import { RoomAuthError, RoomRejectedError, submitInput } from '@/platform/room/live-client';
 import { usePlayerRoom } from '@/platform/room/use-player-room';
-import { useHeartbeat } from '@/platform/room/use-presence';
 import { Button } from '@/platform/ui/Button';
 import { ErrorBoundary } from '@/platform/ui/ErrorBoundary';
 import { HowToPlayButton } from '@/platform/ui/HowToPlay';
@@ -17,7 +16,7 @@ import { Surface } from '@/platform/ui/Surface';
 import { TextInput } from '@/platform/ui/TextInput';
 import { TopBar } from '@/platform/ui/TopBar';
 import { FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { LiveRoomPayload, ROSTER_ROUND } from './live-session';
+import { ROSTER_ROUND } from './live-session';
 import { LiveManifestProvider } from './PhoneStage';
 import { RejoinContext } from './use-game-state';
 
@@ -54,12 +53,7 @@ interface LivePlayerShellProps {
 
 export function LivePlayerShell({ game, code, children }: LivePlayerShellProps) {
     const manifest = getManifest(game);
-    const { status, closed, seat, seatToken, releaseSeat } = usePlayerRoom<LiveRoomPayload>({
-        game,
-        code,
-        withSeat: true,
-    });
-    useHeartbeat({ game, code });
+    const { status, closed, seat, seatToken, releaseSeat } = usePlayerRoom({ game, code });
 
     const [name, setName] = useState('');
     const [nameLoaded, setNameLoaded] = useState(false);

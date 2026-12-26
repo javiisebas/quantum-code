@@ -5,6 +5,7 @@ import { LocalStorageHelper } from '@/platform/persistence/local-storage';
 import { Button, FOCUS_RING_LIGHT, IconButton } from '@/platform/ui/Button';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { ClassnameHelper } from '@/platform/util/classnames';
+import { useTimeUp } from '../_shared/live/use-time-up';
 import { useEffect, useMemo, useState } from 'react';
 import { BiRefresh, BiTrash, BiUndo } from 'react-icons/bi';
 import { DrawInput, GarabatoState, readDrawing, tidyTitle } from './domain';
@@ -12,7 +13,6 @@ import { SketchPad, SketchView } from './Drawing';
 import { acc } from './look';
 import { Clock, Waiting } from './parts';
 import { decodeSketch, fitSketch, INKS, PEN_WIDTHS, Stroke } from './sketch';
-import { useTimeUp } from './use-time-up';
 
 const draftKey = (seat: number): string => `quantum:garabato-draft:${seat}`;
 

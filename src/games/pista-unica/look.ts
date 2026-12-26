@@ -8,12 +8,6 @@ export const acc = accentOf(pistaUnicaManifest.accent);
 export const nameOf = (players: LivePlayer[], seat: number): string =>
     players.find((player) => player.seat === seat)?.name ?? '';
 
-const conjunction = new Intl.ListFormat('es', { type: 'conjunction' });
-/** «Ana, Bea y Carlos». */
-export const listNames = (names: string[]): string => conjunction.format(names);
-
-export const hitsLabel = (hits: number): string => (hits === 1 ? '1 acierto' : `${hits} aciertos`);
-
 export const OUTCOME_LOOK: Record<Outcome, { icon: string; spoken: string; title: string }> = {
     hit: { icon: '✅', spoken: 'acierto', title: '¡Acierto!' },
     miss: { icon: '❌', spoken: 'fallo', title: 'No era esa' },

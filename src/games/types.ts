@@ -1,14 +1,5 @@
 import type { ComponentType } from 'react';
 
-/**
- * How a game distributes secret information to phones:
- *  - 'shared'      → every joined phone sees the SAME secret (e.g. Codenames: the
- *                    spymasters all read the same colour map).
- *  - 'per-player'  → every phone sees a DIFFERENT secret, claimed by seat (e.g.
- *                    Spyfall / Undercover: each player gets their own card).
- */
-export type GameSecrecy = 'shared' | 'per-player';
-
 /** One thing the host can adjust before a round. `id` is what the game asks for by name. */
 export type GameSetting = { id: string; label: string; hint?: string } & (
     | { kind: 'choice'; options: { value: string; label: string }[]; default: string }
@@ -65,8 +56,6 @@ export interface GameManifest {
     players: string;
     /** Human-readable typical duration, e.g. "15 min". */
     duration: string;
-    /** Secret-distribution model (drives the join/seat flow). */
-    secrecy: GameSecrecy;
     /**
      * Whether the game needs a screen EVERYONE can see, because that screen is an instrument
      * of the game itself — Sintonía's dial, Código Secreto's 25-word board. When false, the
@@ -104,14 +93,6 @@ export interface GameServerModule {
     namespace: string;
     /** Validate an untrusted room payload before it is written to the store. */
     validatePayload: (payload: unknown) => boolean;
-    /**
-     * For per-player-secret games: project the FULL stored payload down to the slice a
-     * single `seat` may see, so `GET /api/room/[game]` never sends one phone another seat's
-     * secret. When present, the room read is seat-token gated and returns only this seat's
-     * view; when absent (shared games like Codenames, or live games), the read returns the
-     * full payload as before. Receives the stored payload as `unknown` — each game casts it.
-     */
-    projectForSeat?: (payload: unknown, seat: number) => unknown;
 }
 
 /**

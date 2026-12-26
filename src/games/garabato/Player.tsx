@@ -13,6 +13,8 @@ import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
 import { useCue } from '../_shared/live/use-cue';
 import { useGameState } from '../_shared/live/use-game-state';
+import { useTimeUp } from '../_shared/live/use-time-up';
+import { listNames, pointsLabel } from '../_shared/text';
 import {
     GarabatoState,
     leadersOf,
@@ -27,10 +29,9 @@ import {
 } from './domain';
 import { DrawPhone } from './DrawPhone';
 import { Gallery } from './Gallery';
-import { acc, listNames, pointsLabel } from './look';
+import { acc } from './look';
 import { GARABATO_ID, garabatoManifest } from './manifest';
 import { FavouriteTitle, Reveal, ShownSketch, SketchLabel, Waiting } from './parts';
-import { useTimeUp } from './use-time-up';
 
 /** Garabato phone: join + name, then this player's live view of the round. */
 export function GarabatoPlayer({ code }: { code: number | null }) {

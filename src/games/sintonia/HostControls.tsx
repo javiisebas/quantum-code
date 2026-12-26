@@ -1,9 +1,9 @@
 'use client';
 
 import { HostActions } from '../_shared/live/HostActions';
+import { useTimeUp } from '../_shared/live/use-time-up';
 import { acc } from './look';
 import type { SintoniaEngine } from './use-sintonia-engine';
-import { useTimeUp } from './use-time-up';
 
 /**
  * What the host can do at each moment. It is the same whether this device is showing the board or

@@ -7,15 +7,11 @@
  * token.
  */
 
-export const SIGNAL_CHANNELS = ['state', 'inputs', 'private', 'presence'] as const;
+export const SIGNAL_CHANNELS = ['state', 'inputs', 'private'] as const;
 export type SignalChannel = (typeof SIGNAL_CHANNELS)[number];
 
 export type RoomSignal =
-    | { type: 'state'; rev: number }
-    | { type: 'inputs' }
-    | { type: 'private' }
-    | { type: 'presence' }
-    | { type: 'closed' };
+    { type: 'state'; rev: number } | { type: 'inputs' } | { type: 'private' } | { type: 'closed' };
 
 /** Proxies drop idle connections, and the browser only knows the channel is alive by hearing it. */
 export const PING_MS = 15_000;

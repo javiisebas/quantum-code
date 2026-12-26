@@ -11,6 +11,8 @@ import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
 import { useCue } from '../_shared/live/use-cue';
 import { useGameState } from '../_shared/live/use-game-state';
+import { useTimeUp } from '../_shared/live/use-time-up';
+import { hitsLabel, listNames, pointsLabel } from '../_shared/text';
 import {
     applyMarks,
     bestDescribers,
@@ -31,10 +33,9 @@ import {
     TurnSecret,
     winnerOf,
 } from './domain';
-import { acc, hitsLabel, listNames, OUTCOME_LOOK, pointsLabel, signed, TEAM_LOOK } from './look';
+import { acc, OUTCOME_LOOK, signed, TEAM_LOOK } from './look';
 import { SIN_DECIRLO_ID, sinDecirloManifest } from './manifest';
 import { CardFace, Clock, Score, TurnLabel, TurnReview, TurnTally } from './parts';
-import { useTimeUp } from './use-time-up';
 import { useClockCues, useCueOnIncrease } from './use-turn-cues';
 
 /** A tap this soon after the card changed was aimed at the one before it. */

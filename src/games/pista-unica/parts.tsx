@@ -9,6 +9,7 @@ import { ClassnameHelper } from '@/platform/util/classnames';
 import { motion } from 'framer-motion';
 import type { ReactNode } from 'react';
 import type { LivePlayer } from '../_shared/live/live-session';
+import { hitsLabel, listNames } from '../_shared/text';
 import {
     bestClashes,
     cardsSpent,
@@ -20,7 +21,7 @@ import {
     type PistaState,
     ratingFor,
 } from './domain';
-import { acc, hitsLabel, listNames, nameOf, OUTCOME_LOOK } from './look';
+import { acc, nameOf, OUTCOME_LOOK } from './look';
 
 /** How the team is doing: the cards played, the ones a miss took away and the ones left. */
 export function Track({ track, cards }: { track: Outcome[]; cards: number }) {

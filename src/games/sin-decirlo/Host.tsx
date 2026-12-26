@@ -7,6 +7,7 @@ import type { LiveSession } from '../_shared/live/live-session';
 import { LiveLobby } from '../_shared/live/LiveLobby';
 import { LiveManifestProvider } from '../_shared/live/PhoneStage';
 import { useCue } from '../_shared/live/use-cue';
+import { hitsLabel, listNames, pointsLabel } from '../_shared/text';
 import { Card, sinDecirloContent } from './content';
 import {
     bestDescribers,
@@ -19,7 +20,7 @@ import {
     winnerOf,
 } from './domain';
 import { HostControls } from './HostControls';
-import { acc, hitsLabel, listNames, pointsLabel, TEAM_LOOK } from './look';
+import { acc, TEAM_LOOK } from './look';
 import { SIN_DECIRLO_ID, sinDecirloManifest } from './manifest';
 import { Clock, Score, TurnLabel, TurnReview, TurnTally } from './parts';
 import { SinDecirloPhoneView } from './Player';

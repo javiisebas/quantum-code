@@ -14,9 +14,10 @@ import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStag
 import { useCue } from '../_shared/live/use-cue';
 import { useGameState } from '../_shared/live/use-game-state';
 import { SecretCard } from '../_shared/secret/SecretCard';
+import { listNames, pointsLabel } from '../_shared/text';
 import { QUESTIONS } from './content';
 import { leadersOf, PhoneInput, rankOf, Secret, SpyfallState, standings } from './domain';
-import { acc, listNames, nameOf, pointsLabel } from './look';
+import { acc, nameOf } from './look';
 import { SPYFALL_ID, spyfallManifest } from './manifest';
 import {
     Answered,

@@ -3,15 +3,13 @@ import type { GameOptions } from '../options';
 
 /**
  * Shared primitives for LIVE, phase-based games (Chispas, Sintonía…) built on the
- * live-state channel. These are the equivalents of the per-player games' payload/seat
- * conventions, but for games where phones submit input and everyone watches phases
- * advance.
+ * live-state channel: phones submit input and everyone watches the phases advance.
  */
 
 /**
  * The write-once room payload for a live game. Live games keep no secret in the room
  * payload (all real state lives in the live-store); the payload only has to exist so the
- * 6-digit code resolves, seats can be claimed, and presence works. Every live game shares
+ * 6-digit code resolves, and seats can be claimed. Every live game shares
  * this shape and validator.
  */
 export interface LiveRoomPayload {
@@ -20,11 +18,15 @@ export interface LiveRoomPayload {
 
 export const LIVE_ROOM_PAYLOAD: LiveRoomPayload = { kind: 'live' };
 
-/** Validate the minimal live-room payload (`{ kind: 'live' }`). */
+/**
+ * Exactly `{ kind: 'live' }`: anyone with the code can read the room payload, so nothing else
+ * may ride in it. Secrets go through the private channel.
+ */
 export const validateLivePayload = (payload: unknown): boolean =>
     typeof payload === 'object' &&
     payload !== null &&
-    (payload as { kind?: unknown }).kind === 'live';
+    (payload as { kind?: unknown }).kind === 'live' &&
+    Object.keys(payload).length === 1;
 
 /**
  * The input round reserved for the name roster. Phones write `{ name }` here on join;

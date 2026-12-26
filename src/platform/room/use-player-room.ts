@@ -2,35 +2,22 @@
 
 import { LocalStorageHelper } from '@/platform/persistence/local-storage';
 import { useCallback, useEffect, useState } from 'react';
-import { RoomAuthError } from './live-client';
 import { onRoomClosed } from './room-connections';
 import { claimSeat as apiClaimSeat, fetchRoom } from './room-client';
 import type { SeatClaim } from './tokens';
 
 /**
- * Player-side room access for phone screens. Fetches the room's shared payload for a
- * code and, for per-player-secret games, claims a stable seat:
- *
- *  - `withSeat: true` → claim a 1-based seat once and persist it (with the seat token that
- *    proves ownership) in localStorage, keyed by `(game, code)`, so a reload keeps the SAME
- *    seat and token instead of consuming a new one. This is what lets Spyfall/Undercover give
- *    each phone its own card and lets a live phone submit input / read its private slice.
- *  - `withSeat: false` (default) → shared-secret games (Codenames): every phone reads the
- *    same payload, no seat needed.
- *
- * The seat token rides the exact same localStorage entry as the seat number, so its lifecycle
- * is unchanged: clearing storage forfeits both and re-claims a fresh seat, exactly as before.
+ * Phone-side room access: checks that the code names a room and holds a 1-based seat in it. The
+ * claim (seat plus the token that proves it) is kept in localStorage by `(game, code)`, so a
+ * reload keeps the same seat instead of taking another.
  *
  * A stored seat dies with its room: when the host re-creates it under the same code, the token
- * names nobody. A sealed room says so on the first read, and a fresh seat is claimed here. A live
- * game only finds out when it submits something, and calls `releaseSeat`.
+ * names nobody. The phone finds out when it submits something, and calls `releaseSeat`.
  */
-export interface PlayerRoom<T> {
+export interface PlayerRoom {
     status: 'loading' | 'empty' | 'ready';
-    payload: T | null;
-    /** 1-based seat for per-player games; null for shared-secret games. */
     seat: number | null;
-    /** The token proving ownership of `seat`; null for shared-secret games. */
+    /** The token proving ownership of `seat`. */
     seatToken: string | null;
     /** The server rejected this seat (`RoomAuthError`): forget it and claim another. */
     releaseSeat: () => void;
@@ -64,19 +51,10 @@ const takeSeat = async (game: string, code: number): Promise<SeatClaim> => {
     return claim;
 };
 
-export function usePlayerRoom<T>({
-    game,
-    code,
-    withSeat = false,
-}: {
-    game: string;
-    code: number | null;
-    withSeat?: boolean;
-}): PlayerRoom<T> {
+export function usePlayerRoom({ game, code }: { game: string; code: number | null }): PlayerRoom {
     const [status, setStatus] = useState<'loading' | 'empty' | 'ready'>(
         code === null ? 'empty' : 'loading',
     );
-    const [payload, setPayload] = useState<T | null>(null);
     const [seat, setSeat] = useState<number | null>(null);
     const [seatToken, setSeatToken] = useState<string | null>(null);
     const [attempt, setAttempt] = useState(0);
@@ -91,7 +69,6 @@ export function usePlayerRoom<T>({
     useEffect(() => {
         if (code === null) {
             setStatus('empty');
-            setPayload(null);
             setSeat(null);
             setSeatToken(null);
             return;
@@ -102,30 +79,16 @@ export function usePlayerRoom<T>({
 
         (async () => {
             try {
-                // Claim (or restore) the seat FIRST, so the room read can be seat-scoped: a
-                // per-player game then returns only THIS seat's projected slice (gated by its
-                // token) instead of the whole payload. Shared games (no seat) read the full room.
-                let claim = withSeat ? await takeSeat(game, code) : null;
+                const claim = await takeSeat(game, code);
+                const room = await fetchRoom(game, code);
                 if (cancelled) return;
-
-                let data: T | null;
-                try {
-                    data = await fetchRoom<T>(game, code, claim?.seat, claim?.token);
-                } catch (error: unknown) {
-                    if (!claim || cancelled || !(error instanceof RoomAuthError)) throw error;
-                    LocalStorageHelper.removeLocalStorageItem(seatStorageKey(game, code));
-                    claim = await takeSeat(game, code);
-                    data = await fetchRoom<T>(game, code, claim.seat, claim.token);
-                }
-                if (cancelled) return;
-                if (!data) {
+                if (!room) {
                     setStatus('empty');
                     return;
                 }
 
-                setPayload(data);
-                setSeat(claim?.seat ?? null);
-                setSeatToken(claim?.token ?? null);
+                setSeat(claim.seat);
+                setSeatToken(claim.token);
                 setStatus('ready');
             } catch {
                 if (!cancelled) setStatus('empty');
@@ -135,7 +98,7 @@ export function usePlayerRoom<T>({
         return () => {
             cancelled = true;
         };
-    }, [game, code, withSeat, attempt]);
+    }, [game, code, attempt]);
 
     useEffect(() => {
         setClosed(false);
@@ -147,5 +110,5 @@ export function usePlayerRoom<T>({
         });
     }, [game, code]);
 
-    return { status, closed, payload, seat, seatToken, releaseSeat };
+    return { status, closed, seat, seatToken, releaseSeat };
 }

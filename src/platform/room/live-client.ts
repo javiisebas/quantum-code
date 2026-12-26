@@ -195,18 +195,3 @@ export const fetchPrivate = async <V>(
     const { value } = (await res.json()) as { value: V | null };
     return value ?? null;
 };
-
-/** GET how many phones are connected to the room right now. */
-export const fetchPresence = async (
-    game: string,
-    code: number,
-    signal?: AbortSignal,
-): Promise<number> => {
-    const res = await read(
-        `/api/room/${encodeURIComponent(game)}/presence?code=${code}`,
-        'fetch presence',
-        { signal },
-    );
-    const { count } = (await res.json()) as { count: number };
-    return count;
-};
