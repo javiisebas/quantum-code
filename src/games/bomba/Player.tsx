@@ -1,237 +1,317 @@
 'use client';
 
-import { submitInput } from '@/platform/room/live-client';
-import { useLiveState } from '@/platform/room/use-live-room';
+import { feedback } from '@/platform/feedback';
+import { useSubmitInput } from '@/platform/room/use-live-room';
 import { Button } from '@/platform/ui/Button';
-import { Chip } from '@/platform/ui/Chip';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { RankCard } from '@/platform/ui/Podium';
-import { Surface } from '@/platform/ui/Surface';
-import { ClassnameHelper } from '@/platform/util/classnames';
-import { motion } from 'framer-motion';
-import { useState } from 'react';
-import { accentOf } from '../_shared/accents';
+import { ReactNode, useState } from 'react';
 import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
-import { BombaState, passRound } from './domain';
+import { useCue } from '../_shared/live/use-cue';
+import { useGameState } from '../_shared/live/use-game-state';
+import {
+    BombaState,
+    isAway,
+    isOut,
+    LOCK_MS,
+    losersOf,
+    nameOf,
+    passesUntil,
+    PhoneInput,
+    standings,
+    tempoOf,
+    VETO_MS,
+    vetoersOf,
+    vetoesNeeded,
+    winnersOf,
+} from './domain';
+import { acc, loserLine, markOf, resultLabel, winnerLine } from './look';
 import { BOMBA_ID, bombaManifest } from './manifest';
+import { Bomb, Boom, Crew, PromptBlock, Ready } from './parts';
+import { useElapsed } from './use-deadline';
+import { useTicking } from './use-ticking';
 
-const acc = accentOf(bombaManifest.accent);
-
-/** La Bomba phone: join + name, then render the live phase for this player. */
+/** La Bomba phone: join + name, then this player's live view of the round. */
 export function BombaPlayer({ code }: { code: number | null }) {
     return (
         <LivePlayerShell game={BOMBA_ID} code={code}>
-            {({ code: roomCode, seat, name, seatToken }) => (
-                <BombaPhone code={roomCode} seat={seat} name={name} seatToken={seatToken} />
-            )}
+            {(session) => <BombaPhone {...session} />}
         </LivePlayerShell>
     );
 }
 
-function BombaPhone({
-    code,
-    seat,
-    name,
-    seatToken,
-}: {
+interface Session {
     code: number;
     seat: number;
     name: string;
     seatToken: string;
-}) {
-    const state = useLiveState<BombaState>({ game: BOMBA_ID, code });
-
-    // Joined, but the host hasn't started (or published a phase) yet.
-    if (!state) {
-        return <LiveWaiting name={name} emoji={bombaManifest.emoji} />;
-    }
-
-    // Joined after the host started — the roster (and pass order) is frozen, so sit out.
-    const inGame = state.players.some((player) => player.seat === seat);
-    if (!inGame) {
-        return <LateJoinCard name={name} />;
-    }
-
-    if (state.phase === 'final') {
-        return <FinalPhone seat={seat} state={state} />;
-    }
-
-    if (state.phase === 'explosion') {
-        return <ExplosionPhone seat={seat} state={state} />;
-    }
-
-    // playing
-    return state.holderSeat === seat ? (
-        <HolderPhone code={code} seat={seat} seatToken={seatToken} state={state} />
-    ) : (
-        <WaitingPhone seat={seat} state={state} />
-    );
 }
 
-/** It's my turn: I'm holding the bomb — say an answer out loud, then pass it fast. */
-function HolderPhone({
+function BombaPhone(session: Session) {
+    const state = useGameState<BombaState>({ game: BOMBA_ID, code: session.code });
+    if (!state) return <LiveWaiting name={session.name} emoji={bombaManifest.emoji} />;
+    return <BombaPhoneView {...session} state={state} />;
+}
+
+/** One player's screen. The host's own device renders this too when the host plays. */
+export function BombaPhoneView({
     code,
     seat,
     seatToken,
+    name,
     state,
-}: {
-    code: number;
-    seat: number;
-    seatToken: string;
+    controls,
+}: Session & {
     state: BombaState;
+    /** The host's buttons, when this device is also running the game. */
+    controls?: ReactNode;
 }) {
-    // Track the pass counter I've already responded to, so one tap = one send. When the host
-    // advances the bomb `state.pass` moves on and (having passed) I'm no longer the holder; if
-    // it ever comes back to me it's a NEW pass number, so the button re-enables on its own.
-    const [passedPass, setPassedPass] = useState<number | null>(null);
-    const alreadyPassed = passedPass === state.pass;
+    const { submit, failing } = useSubmitInput<PhoneInput>({
+        game: BOMBA_ID,
+        code,
+        seat,
+        seatToken,
+    });
+    const { phase, nonce, pass, holder } = state;
+    const send = (kind: PhoneInput['kind']) => submit(state.inputRound, { nonce, pass, kind });
 
-    const pass = async () => {
-        if (alreadyPassed) return;
-        setPassedPass(state.pass);
-        await submitInput(
-            BOMBA_ID,
-            code,
-            passRound(state.gen, state.round),
-            seat,
-            { token: state.pass },
-            seatToken,
-        ).catch(() => {});
-    };
+    const inGame = state.players.some((player) => player.seat === seat);
+    const holding = phase === 'playing' && holder === seat;
+    useCue('turn', holding, pass);
+    useTicking(holding, state.heldSince, tempoOf(nonce, pass));
+    // Only the phone that had the bomb goes off: ten at once would be a choir, not a bang.
+    useCue('boom', phase === 'boom' && holder === seat, nonce);
+
+    if (!inGame) return <LateJoinCard name={name} />;
+    if (phase === 'final') return <FinalPhone seat={seat} state={state} controls={controls} />;
 
     return (
         <PhoneStage>
-            <motion.div
-                aria-hidden="true"
-                className="text-7xl drop-shadow-[0_0_30px_rgba(249,115,22,0.5)] short:text-6xl"
-                animate={{ rotate: [-9, 9, -9], scale: [1, 1.1, 1] }}
-                transition={{ duration: 0.32, repeat: Infinity, ease: 'easeInOut' }}
-            >
-                💣
-            </motion.div>
-
-            <div>
-                <Eyebrow className={acc.text}>¡TÚ tienes la bomba!</Eyebrow>
-                <p className="mt-2 text-2xl font-extrabold text-white">{state.category}</p>
-                <p className="mt-2 text-sm text-gray-400">
-                    Di algo en alto que valga… y ¡pásala ya!
+            {isAway(state, seat) ? (
+                <AwayPhone onBack={() => send('back')} />
+            ) : phase === 'ready' ? (
+                <>
+                    <Ready state={state} me={seat} />
+                    <Crew state={state} me={seat} />
+                </>
+            ) : phase === 'boom' ? (
+                <>
+                    <Boom state={state} me={seat} />
+                    <VetoButton state={state} seat={seat} onVeto={() => send('veto')} />
+                </>
+            ) : holding ? (
+                <HolderPhone
+                    state={state}
+                    seat={seat}
+                    onPass={() => send('pass')}
+                    onVeto={() => send('veto')}
+                />
+            ) : (
+                <WaitingPhone state={state} seat={seat} onVeto={() => send('veto')} />
+            )}
+            {failing && (
+                <p role="status" className="text-sm text-amber-300">
+                    Sin conexión. Lo seguimos intentando…
                 </p>
-            </div>
+            )}
+            {controls}
+        </PhoneStage>
+    );
+}
 
+/** The bomb is here: what to say and one enormous button to get rid of it. */
+function HolderPhone({
+    state,
+    seat,
+    onPass,
+    onVeto,
+}: {
+    state: BombaState;
+    seat: number;
+    onPass: () => void;
+    onVeto: () => void;
+}) {
+    const unlocked = useElapsed(state.heldSince, LOCK_MS);
+    const [passed, setPassed] = useState<number | null>(null);
+    const sent = passed === state.pass;
+    const pass = () => {
+        setPassed(state.pass);
+        feedback('lock');
+        onPass();
+    };
+    return (
+        <>
+            <Eyebrow className={acc.text}>
+                {state.refused ? '¡No ha colado! Di otra cosa' : '¡La tienes tú!'}
+            </Eyebrow>
+            {state.prompt && <PromptBlock prompt={state.prompt} />}
+            <Bomb state={state} className="text-8xl short:text-7xl" />
+            <VetoButton state={state} seat={seat} onVeto={onVeto} />
             <Button
                 variant="accent"
                 accentClass={acc.solidButton}
                 size="hero"
                 fullWidth
-                className="max-w-sm shrink-0"
+                className="shrink-0"
+                isDisabled={!unlocked || sent}
                 onPress={pass}
-                isDisabled={alreadyPassed}
             >
-                {alreadyPassed ? '¡Pasada! 💨' : '¡Pasar! 💣'}
+                {sent ? '¡Pasada!' : unlocked ? '¡Pasar!' : 'Dilo ya…'}
             </Button>
-        </PhoneStage>
+        </>
     );
 }
 
-/** Not my turn: watch, but think of an answer — the bomb is coming. */
-function WaitingPhone({ seat, state }: { seat: number; state: BombaState }) {
-    const isNext = state.holderSeat === prevSeat(seat, state);
-    const holderName =
-        state.players.find((player) => player.seat === state.holderSeat)?.name ?? '—';
+/** What matters most right now to somebody who does not have the bomb. */
+const waitingLine = (state: BombaState, seat: number): string => {
+    const needed = vetoesNeeded(state, state.passedBy);
+    if (state.passedBy === seat && state.vetoes > 0 && needed !== null) {
+        return `Dicen que lo tuyo no vale: ${state.vetoes} de ${needed}`;
+    }
+    if (state.refused) return 'La mesa ha dicho que no. Tiene que decir otra cosa.';
+    if (isOut(state, seat)) {
+        return state.rules.veto
+            ? 'Estás fuera, pero sigues siendo juez. Sin piedad.'
+            : 'Estás fuera. Ahora, a disfrutar del sufrimiento ajeno.';
+    }
+    const turns = passesUntil(state, state.holder, seat);
+    return turns === 1
+        ? '¡Vas después! Ten algo preparado.'
+        : `Te llega en ${turns} pases. Ve pensando.`;
+};
+
+/** Somebody else has it. There is always something to do: judge, or get an answer ready. */
+function WaitingPhone({
+    state,
+    seat,
+    onVeto,
+}: {
+    state: BombaState;
+    seat: number;
+    onVeto: () => void;
+}) {
+    const mark = isOut(state, seat) ? undefined : markOf(state, seat);
     return (
-        <PhoneStage>
-            <span className="text-6xl opacity-80" aria-hidden="true">
-                💣
-            </span>
-            <div>
-                <Eyebrow className={acc.text}>La bomba la tiene</Eyebrow>
-                <p className="mt-1 text-3xl font-extrabold text-white">{holderName}</p>
+        <>
+            <div className="flex w-full flex-col items-center gap-2">
+                <Bomb state={state} className="text-5xl" />
+                <Eyebrow className={acc.text}>La tiene</Eyebrow>
+                <p className="max-w-full text-balance break-words text-4xl font-extrabold text-white short:text-3xl">
+                    {nameOf(state, state.holder)}
+                </p>
             </div>
-            <Surface tone="inset" className="w-full max-w-sm p-5">
-                <Eyebrow>La categoría</Eyebrow>
-                <p className="mt-1 text-lg font-bold text-white">{state.category}</p>
-            </Surface>
-            <p className="max-w-xs text-sm text-gray-400">
-                {isNext
-                    ? '¡Eres el siguiente! Ten tu respuesta lista. 👀'
-                    : 'Ve pensando tu respuesta… la bomba se acerca.'}
-            </p>
-        </PhoneStage>
+            {state.prompt && <PromptBlock prompt={state.prompt} />}
+            <p className="text-balance text-sm text-gray-300">{waitingLine(state, seat)}</p>
+            {mark && (
+                <p className="text-sm font-semibold text-white">
+                    <span className="sr-only">Llevas </span>
+                    {mark}
+                </p>
+            )}
+            <VetoButton state={state} seat={seat} onVeto={onVeto} />
+        </>
     );
 }
 
-/**
- * The bomb blew: whether it caught me, and my running strike count. The personal half of the
- * host's `ExplosionStage`, built from the same parts as `RankCard` (medallion + score badge) so
- * a phone's between-round card and its final card are visibly the same object, one round apart.
- */
-function ExplosionPhone({ seat, state }: { seat: number; state: BombaState }) {
-    const caughtMe = state.lastExploded === seat;
-    const explodedName =
-        state.players.find((player) => player.seat === state.lastExploded)?.name ?? '—';
-    const me = (state.scores ?? []).find((score) => score.seat === seat);
+/** Send the last answer back. Its place is kept when it is not there, so nothing moves. */
+function VetoButton({
+    state,
+    seat,
+    onVeto,
+}: {
+    state: BombaState;
+    seat: number;
+    onVeto: () => void;
+}) {
+    const closed = useElapsed(state.heldSince, VETO_MS);
+    const [voted, setVoted] = useState<number | null>(null);
+    const { passedBy, pass, vetoes } = state;
+    const needed = vetoesNeeded(state, passedBy);
+    if (!state.rules.veto) return null;
+
+    const canVote = vetoersOf(state, passedBy).some((player) => player.seat === seat);
+    const done = voted === pass;
     return (
-        <PhoneStage>
-            <Surface
-                as="section"
-                className="flex w-full max-w-sm flex-col items-center gap-4 p-8 text-center"
-            >
-                <motion.span
-                    aria-hidden="true"
-                    className={ClassnameHelper.join(
-                        'flex h-20 w-20 items-center justify-center rounded-full text-4xl ring-1 ring-inset',
-                        caughtMe ? acc.highlight : 'bg-white/5 ring-white/10',
-                    )}
-                    initial={{ scale: 0.5, rotate: -10 }}
-                    animate={{ scale: 1, rotate: 0 }}
-                    transition={{ type: 'spring', stiffness: 300, damping: 15 }}
+        <div className="min-h-12 w-full shrink-0">
+            {!closed && canVote && passedBy !== null && needed !== null && (
+                <Button
+                    variant="secondary"
+                    fullWidth
+                    isDisabled={done}
+                    onPress={() => {
+                        setVoted(pass);
+                        feedback('tap');
+                        onVeto();
+                    }}
                 >
-                    💥
-                </motion.span>
-                {caughtMe ? (
-                    <p className={ClassnameHelper.join('text-2xl font-extrabold', acc.text)}>
-                        ¡Te ha explotado a ti!
-                    </p>
-                ) : (
-                    <p className="text-xl font-semibold text-white">
-                        Le explotó a <span className={acc.text}>{explodedName}</span>
-                    </p>
-                )}
-                {me && (
-                    <Chip className={caughtMe ? acc.chip : undefined}>
-                        💣 {me.strikes} {me.strikes === 1 ? 'bombazo' : 'bombazos'}
-                    </Chip>
-                )}
-                <p className="text-sm text-gray-400">Mira la pantalla principal 📺</p>
-            </Surface>
-        </PhoneStage>
+                    {done
+                        ? `No vale: ${Math.max(1, vetoes)} de ${needed}`
+                        : `No vale lo de ${nameOf(state, passedBy)}`}
+                </Button>
+            )}
+        </div>
     );
 }
 
-function FinalPhone({ seat, state }: { seat: number; state: BombaState }) {
-    const scores = state.scores ?? [];
-    const rank = scores.findIndex((score) => score.seat === seat) + 1;
-    const me = scores[rank - 1];
+/** The host has gone round this player. One tap and they are back in the circle. */
+function AwayPhone({ onBack }: { onBack: () => void }) {
+    const [sent, setSent] = useState(false);
+    return (
+        <>
+            <div className="flex flex-col gap-2">
+                <h2 className="text-2xl font-extrabold text-white">¿Sigues ahí?</h2>
+                <p className="text-balance text-sm text-gray-300">
+                    La bomba te estaba esperando y han seguido sin ti.
+                </p>
+            </div>
+            <Button
+                variant="accent"
+                accentClass={acc.solidButton}
+                size="hero"
+                fullWidth
+                isDisabled={sent}
+                onPress={() => {
+                    setSent(true);
+                    feedback('tap');
+                    onBack();
+                }}
+            >
+                {sent ? 'Volviendo…' : '¡He vuelto!'}
+            </Button>
+        </>
+    );
+}
+
+function FinalPhone({
+    seat,
+    state,
+    controls,
+}: {
+    seat: number;
+    state: BombaState;
+    controls?: ReactNode;
+}) {
+    const board = standings(state);
+    const mine = board.find((line) => line.seat === seat);
+    const won = winnersOf(board).some((line) => line.seat === seat);
+    const lost = losersOf(board).some((line) => line.seat === seat);
+    useCue(won ? 'success' : 'fail', won || lost, 'final');
     return (
         <PhoneStage>
             <RankCard
-                rank={rank}
+                rank={won ? 1 : Math.max(2, mine?.place ?? 0)}
                 fallbackEmoji="💣"
                 accent={acc}
-                caption={me && `💣 ${me.strikes} ${me.strikes === 1 ? 'bombazo' : 'bombazos'}`}
+                title={lost ? 'Hueles a chamusquina' : undefined}
+                caption={mine && resultLabel(state, mine)}
+                hint={
+                    <>
+                        {winnerLine(board, state.nonce)} {loserLine(board, state.nonce)}
+                    </>
+                }
             />
+            {controls}
         </PhoneStage>
     );
-}
-
-/**
- * The seat just before `seat` in the frozen roster (ascending, wrapping). Used only to tell a
- * player they're up next — purely cosmetic, so an unknown seat simply reads as "not next".
- */
-function prevSeat(seat: number, state: BombaState): number {
-    const seats = state.players.map((player) => player.seat);
-    const index = seats.indexOf(seat);
-    if (index === -1) return -1;
-    return seats[(index - 1 + seats.length) % seats.length];
 }

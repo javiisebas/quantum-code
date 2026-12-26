@@ -1,181 +1,631 @@
 /**
- * Chispas ("¡a ver quién es más gracioso!") domain — a Quiplash-style laugh game on the
- * live channel. Every round: the host shows ONE prompt, every phone types a funny answer,
- * then everyone votes for the funniest (you can't vote your own). Points = votes × 100.
- * After a few rounds, the funniest player wins.
+ * Chispas domain: one prompt, everybody writes, everybody votes for the funniest.
  *
- * This module is the pure, testable core: prompt selection, self-vote-guarded tallying and
- * scoring. All randomness/IO lives in the host component; these functions are deterministic
- * given their inputs.
+ * Everything here is pure. The reducer never rolls dice nor reads the clock: randomness arrives in
+ * a `Deal` and in answers already shuffled, and the time as `now`, so every rule can be tested
+ * without a component.
+ *
+ * Answers are known by an id the host gives them once they are all in. Who wrote what stays on the
+ * host until the reveal; each phone hears privately which one is its own.
  */
 
-import type { LivePlayer } from '../_shared/live/live-session';
-import { CHISPAS_PROMPTS } from './prompts';
+import { isLivePlayer, type LivePlayer } from '../_shared/live/live-session';
+import { OFF, PLAYER_SLOT, SETTING } from './manifest';
 
-export type ChispasPhase = 'answer' | 'vote' | 'reveal' | 'final';
+export type Phase = 'write' | 'vote' | 'reveal' | 'final';
 
-/** Default number of prompt rounds in a game (kept short so it stays punchy). */
-export const TOTAL_ROUNDS = 3;
-
-/** Points awarded per vote an answer receives. */
+export const MAX_ANSWER_LENGTH = 90;
 export const POINTS_PER_VOTE = 100;
+export const SPARK_BONUS = 200;
+/** With three at the table, two agreeing is just an ordinary round. */
+const MIN_SPARK_VOTES = 3;
+/** Up to this many players a second vote would reach almost every answer. */
+export const MAX_SINGLE_VOTE_PLAYERS = 5;
+export const VOTE_SECONDS = 45;
+/** Lets every phone hear that the reveal is on before it starts. */
+const REVEAL_LEAD_MS = 700;
 
-/** Placeholder text for a player who ran out of time without answering. */
-export const BLANK_ANSWER = '🦗 (se quedó en blanco)';
+export interface Rules {
+    rounds: number;
+    /** Time to write, or 0 for no limit. With a limit, voting has one too. */
+    writeSeconds: number;
+}
 
-/** A collected answer with its author (host-side; authorship is hidden from phones until reveal). */
-export interface ChispasAnswer {
-    /** Stable id within the round (index into the shuffled answer list). */
+export const rulesFrom = (settings: { choice: (id: string) => string }): Rules => {
+    const clock = settings.choice(SETTING.clock);
+    return {
+        rounds: Number(settings.choice(SETTING.rounds)),
+        writeSeconds: clock === OFF ? 0 : Number(clock),
+    };
+};
+
+/** The random part of a round, rolled by the host and handed to the reducer. */
+export interface Deal {
+    nonce: string;
+    /** A prompt from the deck, maybe with a gap for a player's name. */
+    template: string;
+    /** 0 to 1: which player fills the gap. */
+    pick: number;
+}
+
+/** Different people may have written the same thing: it is one answer with several authors. */
+export interface Answer {
     id: number;
     text: string;
-    seat: number;
-    name: string;
+    seats: number[];
 }
 
-/** An answer as revealed: author + how many votes it won. */
-export interface RevealAnswer extends ChispasAnswer {
-    votes: number;
+/** Voter's seat to the answers chosen, favourite first. */
+export type Ballots = Record<number, number[]>;
+
+export interface RevealedAnswer extends Answer {
+    votes: { seat: number; points: number }[];
+    /** Everybody else chose it. */
+    spark: boolean;
+    points: number;
+    /** What each of its authors takes home. */
+    gained: number;
 }
 
-/** An answer as shown to phones during voting — anonymized (no author). */
-export interface AnswerView {
-    id: number;
-    text: string;
-}
-
-/**
- * The public game snapshot the host publishes and phones poll. Only ever carries what
- * each phase should reveal: during 'vote' answers are anonymized (no `seat`), authors
- * appear only from 'reveal' onward.
- */
-export interface ChispasState {
-    phase: ChispasPhase;
-    /** Per-game generation (bumped by "Jugar otra vez"), namespaces the input buckets. */
-    gen: number;
-    round: number;
-    totalRounds: number;
+export interface BestAnswer {
     prompt: string;
+    text: string;
+    seats: number[];
+    /** Its points before the last round's double, so that every round competes alike. */
+    worth: number;
+}
+
+export interface Game {
+    phase: Phase;
+    rules: Rules;
     players: LivePlayer[];
-    /** 'vote' phase: the answers to vote on, anonymized and shuffled. */
-    answers?: AnswerView[];
-    /** 'reveal' phase: answers with authors + vote counts, most-voted first. */
-    reveal?: RevealAnswer[];
-    /** 'reveal' phase: seat(s) that won the round (for celebration). */
-    winnerSeats?: number[];
-    /** 'reveal' + 'final' phases: cumulative scoreboard, highest first. */
-    scores?: Score[];
+    /** Never resets within a session, not even on a rematch: it names the input channels. */
+    turn: number;
+    /** 1-based within the current game. */
+    round: number;
+    nonce: string;
+    prompt: string;
+    /** Who this round's prompt is about, if anybody. */
+    target: number | null;
+    /** The last player a prompt was about, so the next one is about somebody else. */
+    lastTarget: number | null;
+    /** When this phase runs out, in `serverNow()` time. */
+    endsAt: number | null;
+    answers: Answer[];
+    /** Least voted first: the order they are shown in. */
+    result: RevealedAnswer[];
+    /** When the reveal starts, in `serverNow()` time. Null = all of it is already shown. */
+    revealAt: number | null;
+    scores: Record<number, number>;
+    /** Players who sat out a whole round. Nobody waits for them until they show up again. */
+    away: number[];
+    best: BestAnswer | null;
 }
 
-/** A cumulative score line. */
-export interface Score {
-    seat: number;
-    name: string;
-    score: number;
-}
+export type Action =
+    | { type: 'closeWrite'; answers: Answer[]; now: number }
+    | { type: 'closeVote'; ballots: Ballots; now: number }
+    | { type: 'showAll' }
+    | { type: 'next'; deal: Deal; now: number }
+    | { type: 'end' }
+    | { type: 'swap'; deal: Deal; now: number }
+    | { type: 'restart'; deal: Deal; now: number };
 
-// ---------------------------------------------------------------------------
-// Input bucket ids (see live-store `round`). Roster is 0; gameplay uses positive
-// buckets keyed by round so answers and votes never collide across phases/rounds.
-// ---------------------------------------------------------------------------
+/* ------------------------------------------------------------------ rules */
 
-/**
- * Input buckets, namespaced by a per-game generation so "Jugar otra vez" (which reuses the
- * SAME room and therefore repeats round numbers 1..N) never reads the previous game's answers
- * or votes. `gen` increments each restart; kept < 9 so `gen*1000 + …` stays under the input
- * route's round ceiling.
- */
-export const answerRound = (gen: number, round: number): number => (gen % 9) * 1000 + 100 + round;
-/** Input bucket where phones write `{ choice }` (an answer id) for a round's vote. */
-export const voteRound = (gen: number, round: number): number => (gen % 9) * 1000 + 200 + round;
+export const votesEach = (playerCount: number): 1 | 2 =>
+    playerCount > MAX_SINGLE_VOTE_PLAYERS ? 2 : 1;
 
-const shuffle = <T>(items: T[]): T[] => {
+/** How many answers a voter has to choose: never more than there are to choose from. */
+export const picksNeeded = (
+    playerCount: number,
+    answers: readonly { id: number }[],
+    own: number | null,
+): number => Math.min(votesEach(playerCount), answers.filter((answer) => answer.id !== own).length);
+
+export const ownAnswer = (answers: Answer[], seat: number): number | null =>
+    answers.find((answer) => answer.seats.includes(seat))?.id ?? null;
+
+export const isLastRound = (game: { round: number; rules: Rules }): boolean =>
+    game.round >= game.rules.rounds;
+
+/** Tidy what a phone sent. Empty when there is nothing in it that can be seen. */
+export const cleanAnswer = (text: string): string => {
+    const tidy = text.replace(/\s+/g, ' ').trim().slice(0, MAX_ANSWER_LENGTH).trim();
+    return /[\p{L}\p{N}\p{P}\p{S}]/u.test(tidy) ? tidy : '';
+};
+
+/** «¡El Jamón!» and «el jamon» are the same joke; «año» and «ano» are not. */
+const sameness = (text: string): string => {
+    const plain = text
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/(?!\u0303)\p{M}/gu, '')
+        .normalize('NFC')
+        .replace(/[^\p{L}\p{N}]+/gu, ' ')
+        .trim();
+    return plain || text;
+};
+
+export const shuffle = <T>(items: readonly T[], random: () => number = Math.random): T[] => {
     const copy = items.slice();
     for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
+        const j = Math.floor(random() * (i + 1));
         [copy[i], copy[j]] = [copy[j], copy[i]];
     }
     return copy;
 };
 
-/** Pick `count` distinct random prompts for a game. */
-export const pickPrompts = (count: number): string[] => shuffle(CHISPAS_PROMPTS).slice(0, count);
-
-/**
- * Build the round's answer list from the collected answer inputs. Every roster player is
- * included (a missing/blank answer becomes the "blank" placeholder so nobody is silently
- * dropped and everyone still gets voted on), then the list is shuffled and given stable ids.
- */
+/** One answer per different text, in an order that says nothing about who wrote it. */
 export const buildAnswers = (
     players: LivePlayer[],
-    inputs: Record<number, { text?: string }>,
-): ChispasAnswer[] => {
-    const raw = players.map((player) => {
-        const text = (inputs[player.seat]?.text ?? '').trim();
-        return {
-            seat: player.seat,
-            name: player.name,
-            text: text.length > 0 ? text : BLANK_ANSWER,
-        };
-    });
-    return shuffle(raw).map((answer, index) => ({ ...answer, id: index }));
+    texts: Record<number, string>,
+    random?: () => number,
+): Answer[] => {
+    const byText = new Map<string, { text: string; seats: number[] }>();
+    for (const { seat } of players) {
+        const text = cleanAnswer(texts[seat] ?? '');
+        if (!text) continue;
+        const same = byText.get(sameness(text));
+        if (same) same.seats.push(seat);
+        else byText.set(sameness(text), { text, seats: [seat] });
+    }
+    return shuffle([...byText.values()], random).map((answer, id) => ({ id, ...answer }));
+};
+
+/** Shared among the authors, rounded up to a tidy number. */
+const split = (points: number, authors: number): number => Math.ceil(points / authors / 10) * 10;
+
+/** Count the votes. The result goes from least to most voted. */
+export const scoreRound = (
+    players: LivePlayer[],
+    answers: Answer[],
+    ballots: Ballots,
+    multiplier: number,
+): RevealedAnswer[] => {
+    // Nothing to choose between, so nobody voted: showing up is worth one vote.
+    if (answers.length === 1) {
+        const points = POINTS_PER_VOTE * multiplier * answers[0].seats.length;
+        return [
+            {
+                ...answers[0],
+                votes: [],
+                spark: false,
+                points,
+                gained: POINTS_PER_VOTE * multiplier,
+            },
+        ];
+    }
+    const top = votesEach(players.length);
+    return answers
+        .map((answer) => {
+            const others = players.filter(({ seat }) => !answer.seats.includes(seat));
+            const voters = others.filter(({ seat }) => (ballots[seat] ?? []).length > 0);
+            const votes = voters.flatMap(({ seat }) => {
+                const position = ballots[seat].indexOf(answer.id);
+                return position === -1 || position >= top
+                    ? []
+                    : [{ seat, points: (top - position) * POINTS_PER_VOTE * multiplier }];
+            });
+            const spark =
+                voters.length >= MIN_SPARK_VOTES &&
+                voters.length * 2 > others.length &&
+                voters.every(({ seat }) => ballots[seat][0] === answer.id);
+            const points =
+                votes.reduce((sum, vote) => sum + vote.points, 0) +
+                (spark ? SPARK_BONUS * multiplier : 0);
+            return { ...answer, votes, spark, points, gained: split(points, answer.seats.length) };
+        })
+        .sort((a, b) => a.points - b.points || a.id - b.id);
+};
+
+/** The answer or answers that won the round, or none when nobody got a vote. */
+export const roundWinners = (result: RevealedAnswer[]): RevealedAnswer[] => {
+    const top = Math.max(0, ...result.map((answer) => answer.points));
+    return top === 0 ? [] : result.filter((answer) => answer.points === top);
+};
+
+/* ------------------------------------------------------------------ the phases */
+
+const deadline = (now: number, seconds: number): number | null =>
+    seconds > 0 ? now + seconds * 1_000 : null;
+
+const dealRound = (game: Game, deal: Deal, now: number, round: number): Game => {
+    let prompt = deal.template;
+    let target: number | null = null;
+    if (prompt.includes(PLAYER_SLOT)) {
+        const rested = game.players.filter(({ seat }) => seat !== game.lastTarget);
+        const player = rested[Math.min(rested.length - 1, Math.floor(deal.pick * rested.length))];
+        prompt = prompt.split(PLAYER_SLOT).join(player.name);
+        target = player.seat;
+    }
+    return {
+        ...game,
+        phase: 'write',
+        turn: game.turn + 1,
+        round,
+        nonce: deal.nonce,
+        prompt,
+        target,
+        lastTarget: target ?? game.lastTarget,
+        endsAt: deadline(now, game.rules.writeSeconds),
+        answers: [],
+        result: [],
+        revealAt: null,
+    };
+};
+
+export const createGame = (players: LivePlayer[], rules: Rules, deal: Deal, now: number): Game =>
+    dealRound(
+        {
+            phase: 'write',
+            rules,
+            players,
+            turn: 0,
+            round: 0,
+            nonce: '',
+            prompt: '',
+            target: null,
+            lastTarget: null,
+            endsAt: null,
+            answers: [],
+            result: [],
+            revealAt: null,
+            scores: {},
+            away: [],
+            best: null,
+        },
+        deal,
+        now,
+        1,
+    );
+
+const reveal = (game: Game, answers: Answer[], ballots: Ballots, now: number): Game => {
+    const multiplier = isLastRound(game) ? 2 : 1;
+    const result = scoreRound(game.players, answers, ballots, multiplier);
+    const scores = { ...game.scores };
+    for (const { seats, gained } of result) {
+        for (const seat of seats) scores[seat] = (scores[seat] ?? 0) + gained;
+    }
+    const top = answers.length > 1 ? roundWinners(result)[0] : undefined;
+    const worth = (top?.points ?? 0) / multiplier;
+    return {
+        ...game,
+        phase: 'reveal',
+        answers,
+        result,
+        scores,
+        endsAt: null,
+        revealAt: now + REVEAL_LEAD_MS,
+        best:
+            top && worth > (game.best?.worth ?? 0)
+                ? { prompt: game.prompt, text: top.text, seats: top.seats, worth }
+                : game.best,
+    };
+};
+
+export const reducer = (game: Game, action: Action): Game => {
+    switch (action.type) {
+        case 'closeWrite':
+            if (game.phase !== 'write') return game;
+            if (action.answers.length < 2) return reveal(game, action.answers, {}, action.now);
+            return {
+                ...game,
+                phase: 'vote',
+                answers: action.answers,
+                endsAt: deadline(action.now, game.rules.writeSeconds > 0 ? VOTE_SECONDS : 0),
+            };
+        case 'closeVote': {
+            if (game.phase !== 'vote') return game;
+            const away = game.players
+                .map(({ seat }) => seat)
+                .filter(
+                    (seat) =>
+                        ownAnswer(game.answers, seat) === null &&
+                        (action.ballots[seat] ?? []).length === 0,
+                );
+            return { ...reveal(game, game.answers, action.ballots, action.now), away };
+        }
+        case 'showAll':
+            return game.phase === 'reveal' ? { ...game, revealAt: null } : game;
+        case 'next':
+            return game.phase === 'reveal' && !isLastRound(game)
+                ? dealRound(game, action.deal, action.now, game.round + 1)
+                : game;
+        case 'end':
+            return game.phase === 'reveal' && isLastRound(game)
+                ? { ...game, phase: 'final' }
+                : game;
+        case 'swap':
+            return game.phase === 'write'
+                ? dealRound(game, action.deal, action.now, game.round)
+                : game;
+        case 'restart':
+            return game.phase === 'final'
+                ? dealRound(
+                      { ...game, scores: {}, away: [], best: null },
+                      action.deal,
+                      action.now,
+                      1,
+                  )
+                : game;
+    }
+};
+
+/* ------------------------------------------------------------------ the staged reveal */
+
+/** A moment of the reveal: which answers are on stage and whether their authors are named yet. */
+export interface Beat {
+    /** Milliseconds from the start of the reveal. */
+    at: number;
+    ids: number[];
+    authors: boolean;
+    /** The best of the round, which stays on screen. */
+    winners: boolean;
+}
+
+const ZEROS_MS = 2_800;
+const AUTHOR_MS = 1_500;
+
+/** Those without votes together, then one at a time and faster the more there are, then the best. */
+export const revealBeats = (result: RevealedAnswer[]): Beat[] => {
+    const winners = roundWinners(result);
+    const zeros = result.filter((answer) => answer.points === 0);
+    const middle = result.filter((answer) => answer.points > 0 && !winners.includes(answer));
+    const beats: Beat[] = [];
+    let at = 0;
+    if (zeros.length > 0) {
+        beats.push({ at, ids: zeros.map(({ id }) => id), authors: true, winners: false });
+        at += ZEROS_MS;
+    }
+    const each = Math.max(1_700, Math.min(3_000, 10_000 / Math.max(1, middle.length)));
+    for (const { id } of middle) {
+        beats.push({ at, ids: [id], authors: false, winners: false });
+        beats.push({ at: at + each / 2, ids: [id], authors: true, winners: false });
+        at += each;
+    }
+    if (winners.length > 0) {
+        const ids = winners.map(({ id }) => id);
+        beats.push({ at, ids, authors: false, winners: true });
+        beats.push({ at: at + AUTHOR_MS, ids, authors: true, winners: true });
+    }
+    return beats;
+};
+
+/** When everything has been told: a breath after the last beat. */
+export const revealLength = (beats: Beat[]): number => (beats.at(-1)?.at ?? 0) + 1_500;
+
+/* ------------------------------------------------------------------ wire format */
+
+/** Steps of a session, three per round. The lap is harmless: every input carries its nonce. */
+export const stepOf = (turn: number, phase: Phase): number =>
+    (turn % 333) * 3 + (phase === 'write' ? 0 : phase === 'vote' ? 1 : 2);
+
+/** What phones echo, so an input is only ever read in the phase it was meant for. */
+export const phaseNonce = (game: Pick<Game, 'nonce' | 'phase'>): string =>
+    `${game.nonce}-${game.phase}`;
+
+export interface WriteInput {
+    nonce: string;
+    text: string;
+    /** False while it is still a draft, which counts only if time runs out. */
+    done: boolean;
+}
+export interface VoteInput {
+    nonce: string;
+    picks: number[];
+}
+export interface CheerInput {
+    nonce: string;
+    /** Index in `CHEERS`. */
+    emoji: number;
+    /** How many this phone has sent in this reveal: the board shows the difference. */
+    count: number;
+}
+export type PhoneInput = WriteInput | VoteInput | CheerInput;
+
+/** What only one phone hears while voting: which answer is its own. */
+export interface OwnSecret {
+    nonce: string;
+    own: number | null;
+}
+
+export const CHEERS = ['😂', '🔥', '👏', '😱', '🤦'] as const;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null;
+const isCount = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 0;
+
+export const readWrite = (value: unknown, nonce: string): WriteInput | null => {
+    if (!isRecord(value) || value.nonce !== nonce || typeof value.text !== 'string') return null;
+    const text = cleanAnswer(value.text);
+    return { nonce, text, done: value.done === true && text !== '' };
+};
+
+/** Only answers on the ballot, once each, never the voter's own. */
+export const readVote = (
+    value: unknown,
+    nonce: string,
+    answers: readonly { id: number }[],
+    own: number | null,
+    playerCount: number,
+): VoteInput | null => {
+    if (!isRecord(value) || value.nonce !== nonce || !Array.isArray(value.picks)) return null;
+    const sent: unknown[] = value.picks;
+    const picks = answers
+        .map(({ id }) => id)
+        .filter((id) => id !== own && sent.includes(id))
+        .sort((a, b) => sent.indexOf(a) - sent.indexOf(b))
+        .slice(0, votesEach(playerCount));
+    return { nonce, picks };
+};
+
+export const readCheer = (value: unknown, nonce: string): CheerInput | null =>
+    isRecord(value) &&
+    value.nonce === nonce &&
+    isCount(value.emoji) &&
+    value.emoji < CHEERS.length &&
+    isCount(value.count)
+        ? { nonce, emoji: value.emoji, count: value.count }
+        : null;
+
+/** What everybody may see. Authors join it only at `reveal`. */
+export interface ChispasState {
+    phase: Phase;
+    players: LivePlayer[];
+    round: number;
+    totalRounds: number;
+    nonce: string;
+    /** Where phones send what this phase asks of them, and read what is only theirs. */
+    inputRound: number;
+    prompt: string;
+    target: number | null;
+    endsAt: number | null;
+    /** How long this phase lasts, or 0 with no limit. */
+    seconds: number;
+    /** Seats that are done with this phase. */
+    ready: number[];
+    /** `write`: seats with a draft under way. */
+    writing: number[];
+    away: number[];
+    /** `vote`: what to choose from. */
+    options: { id: number; text: string }[];
+    result: RevealedAnswer[];
+    revealAt: number | null;
+    scores: Record<number, number>;
+    best: BestAnswer | null;
+}
+
+export interface Standing {
+    seat: number;
+    name: string;
+    score: number;
+}
+
+/** The scoreboard, highest first. */
+export const standings = (game: Pick<Game, 'players' | 'scores'>): Standing[] =>
+    game.players
+        .map((player) => ({ ...player, score: game.scores[player.seat] ?? 0 }))
+        .sort((a, b) => b.score - a.score || a.seat - b.seat);
+
+/** 1-based rank where equal scores share the place. */
+export const rankOf = (board: Standing[], seat: number): number => {
+    const mine = board.find((line) => line.seat === seat);
+    return mine ? board.filter((line) => line.score > mine.score).length + 1 : 0;
+};
+
+/** Everyone sharing first place, or nobody while there are no points to win with. */
+export const leaders = (board: Standing[]): Standing[] =>
+    board.filter((line) => line.score > 0 && line.score === board[0].score);
+
+/* ------------------------------------------------------------------ after a reload */
+
+const PHASES: readonly Phase[] = ['write', 'vote', 'reveal', 'final'];
+
+const isTime = (value: unknown): value is number | null =>
+    value === null || (typeof value === 'number' && Number.isFinite(value));
+
+const readList = <V>(value: unknown, read: (entry: unknown) => V | null): V[] | null => {
+    if (!Array.isArray(value)) return null;
+    const out: V[] = [];
+    for (const entry of value) {
+        const item = read(entry);
+        if (item === null) return null;
+        out.push(item);
+    }
+    return out;
 };
 
 /**
- * Tally votes per answer id, IGNORING self-votes (a player can never score their own
- * answer, even if their phone somehow submitted it). `votes` maps voter seat → `{ choice }`.
+ * Rebuild a game from this device's storage, or null if any of it doesn't add up: starting again
+ * is a nuisance, but a screen that crashes on every reload is worse.
  */
-export const tallyVotes = (
-    answers: ChispasAnswer[],
-    votes: Record<number, { choice?: number }>,
-): Record<number, number> => {
-    const seatById = new Map(answers.map((a) => [a.id, a.seat]));
-    const counts: Record<number, number> = {};
-    for (const answer of answers) counts[answer.id] = 0;
+export const reviveGame = (raw: unknown): Game | null => {
+    if (!isRecord(raw)) return null;
+    const phase = PHASES.find((known) => known === raw.phase);
+    const { turn, round, nonce, prompt, target, lastTarget, endsAt, revealAt, rules, best } = raw;
+    const players = readList(raw.players, (entry) => (isLivePlayer(entry) ? entry : null));
+    if (!phase || !players || players.length < 2) return null;
 
-    for (const [voterStr, vote] of Object.entries(votes)) {
-        const voterSeat = Number(voterStr);
-        const choice = vote?.choice;
-        if (choice === undefined || !seatById.has(choice)) continue; // unknown/empty vote
-        if (seatById.get(choice) === voterSeat) continue; // self-vote never counts
-        counts[choice] += 1;
+    const isSeat = (value: unknown): value is number =>
+        players.some((player) => player.seat === value);
+    const isSeatOrNobody = (value: unknown): value is number | null =>
+        value === null || isSeat(value);
+    const readSeats = (value: unknown): number[] | null =>
+        readList(value, (seat) => (isSeat(seat) ? seat : null));
+    const readAnswer = (value: unknown): Answer | null => {
+        if (!isRecord(value) || !isCount(value.id) || typeof value.text !== 'string') return null;
+        const seats = readSeats(value.seats);
+        return seats && seats.length > 0 ? { id: value.id, text: value.text, seats } : null;
+    };
+    const readRevealed = (value: unknown): RevealedAnswer | null => {
+        const answer = readAnswer(value);
+        if (!answer || !isRecord(value)) return null;
+        const votes = readList(value.votes, (vote) =>
+            isRecord(vote) && isSeat(vote.seat) && isCount(vote.points)
+                ? { seat: vote.seat, points: vote.points }
+                : null,
+        );
+        return votes && isCount(value.points) && isCount(value.gained)
+            ? {
+                  ...answer,
+                  votes,
+                  spark: value.spark === true,
+                  points: value.points,
+                  gained: value.gained,
+              }
+            : null;
+    };
+    const readBest = (value: unknown): BestAnswer | null => {
+        if (!isRecord(value) || typeof value.prompt !== 'string') return null;
+        const seats = readSeats(value.seats);
+        return seats && typeof value.text === 'string' && isCount(value.worth)
+            ? { prompt: value.prompt, text: value.text, seats, worth: value.worth }
+            : null;
+    };
+
+    const answers = readList(raw.answers, readAnswer);
+    const result = readList(raw.result, readRevealed);
+    const away = readSeats(raw.away);
+    if (!answers || !result || !away || !isRecord(raw.scores)) return null;
+    if (!isRecord(rules) || !isCount(rules.rounds) || !isCount(rules.writeSeconds)) return null;
+    if (!isCount(turn) || !isCount(round) || round < 1 || rules.rounds < 1) return null;
+    if (typeof nonce !== 'string' || !nonce || typeof prompt !== 'string' || !prompt) return null;
+    if (!isSeatOrNobody(target) || !isSeatOrNobody(lastTarget)) return null;
+    if (!isTime(endsAt) || !isTime(revealAt)) return null;
+    if (phase === 'vote' && answers.length < 2) return null;
+    if (phase === 'reveal' && result.length !== answers.length) return null;
+
+    const scores: Record<number, number> = {};
+    for (const [seat, score] of Object.entries(raw.scores)) {
+        if (!isSeat(Number(seat)) || !isCount(score)) return null;
+        scores[Number(seat)] = score;
     }
-    return counts;
+
+    return {
+        phase,
+        rules: { rounds: rules.rounds, writeSeconds: rules.writeSeconds },
+        players,
+        turn,
+        round,
+        nonce,
+        prompt,
+        target,
+        lastTarget,
+        endsAt,
+        answers,
+        result,
+        revealAt,
+        scores,
+        away,
+        best: readBest(best),
+    };
 };
 
-/** Answers with their vote counts, sorted most-voted first (stable within ties by id). */
-export const revealAnswers = (
-    answers: ChispasAnswer[],
-    counts: Record<number, number>,
-): RevealAnswer[] =>
-    answers
-        .map((answer) => ({ ...answer, votes: counts[answer.id] ?? 0 }))
-        .sort((a, b) => b.votes - a.votes || a.id - b.id);
+/* ------------------------------------------------------------------ dice */
 
-/** Seats of the answer(s) with the most votes this round (empty if nobody got a vote). */
-export const roundWinners = (reveal: RevealAnswer[]): number[] => {
-    const top = reveal[0]?.votes ?? 0;
-    if (top <= 0) return [];
-    return reveal.filter((r) => r.votes === top).map((r) => r.seat);
-};
-
-/** Add this round's votes×points to the running scores, keyed by seat. */
-export const applyRoundScores = (
-    scores: Record<number, number>,
-    reveal: RevealAnswer[],
-): Record<number, number> => {
-    const next = { ...scores };
-    for (const answer of reveal) {
-        next[answer.seat] = (next[answer.seat] ?? 0) + answer.votes * POINTS_PER_VOTE;
-    }
-    return next;
-};
-
-/** Cumulative scoreboard for the roster, highest first. */
-export const scoreboard = (players: LivePlayer[], scores: Record<number, number>): Score[] =>
-    players
-        .map((player) => ({
-            seat: player.seat,
-            name: player.name,
-            score: scores[player.seat] ?? 0,
-        }))
-        .sort((a, b) => b.score - a.score || a.seat - b.seat);
+export const rollDeal = ([template]: string[]): Deal => ({
+    nonce: Math.random().toString(36).slice(2, 10),
+    template,
+    pick: Math.random(),
+});

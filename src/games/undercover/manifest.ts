@@ -1,7 +1,15 @@
+import { validateLivePayload } from '../_shared/live/live-session';
 import type { GameManifest } from '../types';
-import { MAX_WORD_LENGTH } from './domain';
 
 export const UNDERCOVER_ID = 'undercover';
+
+/** Setting ids, and the one choice that is not a number. `rulesFrom` reads them. */
+export const SETTING = {
+    impostors: 'impostors',
+    mrWhite: 'mrWhite',
+    openVote: 'openVote',
+} as const;
+export const AUTO = 'auto';
 
 export const undercoverManifest: GameManifest = {
     id: UNDERCOVER_ID,
@@ -13,34 +21,41 @@ export const undercoverManifest: GameManifest = {
     minPlayers: 3,
     maxPlayers: 12,
     players: '3–12',
-    duration: '10 min',
+    duration: '15 min',
     secrecy: 'per-player',
     needsSharedScreen: false,
     howTo: [
-        'Tu móvil te da una palabra, pero nunca te dice si eres impostor.',
-        'Casi todos compartís la misma; los impostores tienen una parecida.',
-        'Por turnos, describe tu palabra en alto con UNA sola palabra.',
-        'No seas tan obvio que la delates, ni tan vago que parezcas impostor.',
-        'Debatid, votad a quién echar y ganaréis si caen los impostores.',
+        'Tu móvil te da una palabra. Casi todos tenéis la misma; los impostores, una parecida. Nadie te dice cuál es la tuya.',
+        'Por turnos, describe tu palabra en alto con UNA sola palabra. Ni tan clara que la regales ni tan vaga que parezcas impostor.',
+        'Debatid y votad en el móvil a quién echar. Si hay empate, se vota otra vez entre los empatados.',
+        'Ganan los civiles si echan a todos los impostores (2 puntos cada uno). Ganan los impostores si llegan a ser tantos como los civiles (4 puntos).',
+        'Mr. White no tiene palabra. Si lo echáis, puede ganar él solo adivinando la de los civiles (5 puntos).',
     ],
     settings: [
         {
-            id: 'impostors',
+            id: SETTING.impostors,
             label: 'Impostores',
             hint: 'En automático hay 1, o 2 si sois 7 o más. Los civiles siempre son mayoría.',
             kind: 'choice',
             options: [
-                { value: 'auto', label: 'Auto' },
+                { value: AUTO, label: 'Auto' },
                 { value: '1', label: '1' },
                 { value: '2', label: '2' },
                 { value: '3', label: '3' },
             ],
-            default: 'auto',
+            default: AUTO,
         },
         {
-            id: 'mrWhite',
+            id: SETTING.mrWhite,
             label: 'Mr. White',
             hint: 'Alguien se queda sin palabra y tiene que disimular. Desde 5 jugadores.',
+            kind: 'toggle',
+            default: false,
+        },
+        {
+            id: SETTING.openVote,
+            label: 'Voto a la vista',
+            hint: 'Se ve quién vota a quién. Si no, solo cuántos votos lleva cada uno.',
             kind: 'toggle',
             default: false,
         },
@@ -57,38 +72,5 @@ export const undercoverManifest: GameManifest = {
     ],
 };
 
-const MAX_SEATS = 20;
-
-/** Validate an Undercover payload: `{ wordBySeat[], undercoverSeats[], mrWhiteSeat? }`. */
-export const validateUndercoverPayload = (payload: unknown): boolean => {
-    if (typeof payload !== 'object' || payload === null) return false;
-    const { wordBySeat, undercoverSeats, mrWhiteSeat } = payload as {
-        wordBySeat?: unknown;
-        undercoverSeats?: unknown;
-        mrWhiteSeat?: unknown;
-    };
-    if (!Array.isArray(wordBySeat) || wordBySeat.length < 1 || wordBySeat.length > MAX_SEATS) {
-        return false;
-    }
-    const isSeat = (value: unknown): boolean =>
-        typeof value === 'number' &&
-        Number.isInteger(value) &&
-        value >= 1 &&
-        value <= wordBySeat.length;
-
-    // Mr. White's seat is the only one allowed to be blank, and it has to be.
-    if (mrWhiteSeat !== undefined && !isSeat(mrWhiteSeat)) return false;
-    const everySeatIsDealt = wordBySeat.every((word: unknown, i) =>
-        i + 1 === mrWhiteSeat
-            ? word === ''
-            : typeof word === 'string' && word.length > 0 && word.length <= MAX_WORD_LENGTH,
-    );
-
-    return (
-        everySeatIsDealt &&
-        Array.isArray(undercoverSeats) &&
-        undercoverSeats.length >= 1 &&
-        undercoverSeats.length <= wordBySeat.length &&
-        undercoverSeats.every((seat: unknown) => isSeat(seat) && seat !== mrWhiteSeat)
-    );
-};
+/** Live game: the room payload is the shared minimal `{ kind: 'live' }` marker. */
+export const validateUndercoverPayload = validateLivePayload;

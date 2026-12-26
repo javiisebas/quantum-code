@@ -1,335 +1,477 @@
 'use client';
 
-import { LocalStorageHelper } from '@/platform/persistence/local-storage';
-import { submitInput } from '@/platform/room/live-client';
-import { useLiveState } from '@/platform/room/use-live-room';
+import { feedback } from '@/platform/feedback';
+import { usePrivateState, useSubmitInput } from '@/platform/room/use-live-room';
 import { Button, FOCUS_RING } from '@/platform/ui/Button';
-import { Chip } from '@/platform/ui/Chip';
-import { ConfettiBurst } from '@/platform/ui/Confetti';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
+import { PlayerChips } from '@/platform/ui/PlayerChips';
 import { RankCard } from '@/platform/ui/Podium';
 import { Surface } from '@/platform/ui/Surface';
 import { TextArea } from '@/platform/ui/TextInput';
 import { ClassnameHelper } from '@/platform/util/classnames';
-import { motion } from 'framer-motion';
-import { FormEvent, useEffect, useState } from 'react';
-import { BiCheckCircle } from 'react-icons/bi';
-import { accentOf } from '../_shared/accents';
+import { FormEvent, KeyboardEvent, ReactNode, useCallback, useEffect, useState } from 'react';
 import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
-import { answerRound, AnswerView, ChispasState, voteRound } from './domain';
+import { useCue } from '../_shared/live/use-cue';
+import { useGameState } from '../_shared/live/use-game-state';
+import { CheerBar } from './Cheers';
+import {
+    CheerInput,
+    ChispasState,
+    cleanAnswer,
+    leaders,
+    MAX_ANSWER_LENGTH,
+    OwnSecret,
+    PhoneInput,
+    picksNeeded,
+    rankOf,
+    standings,
+    VoteInput,
+    votesEach,
+    WriteInput,
+} from './domain';
+import { acc, listNames, pointsLabel, votesLabel } from './look';
 import { CHISPAS_ID, chispasManifest } from './manifest';
+import {
+    BestAnswerLine,
+    PhaseLine,
+    Progress,
+    progressLabel,
+    RevealStage,
+    useReveal,
+} from './parts';
+import { recall, remember } from './remembered';
+import { usePassed } from './use-passed';
 
-const acc = accentOf(chispasManifest.accent);
-const MAX_ANSWER = 100;
+/** Typing stops for this long and the draft goes to the host, in case time runs out. */
+const DRAFT_MS = 1_200;
 
-const ansKey = (code: number, gen: number, round: number) =>
-    `quantum:chispas:${code}:${gen}:ans:${round}`;
-const voteKey = (code: number, gen: number, round: number) =>
-    `quantum:chispas:${code}:${gen}:vote:${round}`;
-
-/** Chispas phone: join + name, then render the live phase for this player. */
+/** Chispas phone: join + name, then this player's live view of the round. */
 export function ChispasPlayer({ code }: { code: number | null }) {
     return (
         <LivePlayerShell game={CHISPAS_ID} code={code}>
-            {({ code: roomCode, seat, name, seatToken }) => (
-                <ChispasPhone code={roomCode} seat={seat} name={name} seatToken={seatToken} />
-            )}
+            {(session) => <ChispasPhone {...session} />}
         </LivePlayerShell>
     );
 }
 
-function ChispasPhone({
-    code,
-    seat,
-    name,
-    seatToken,
-}: {
+interface Session {
     code: number;
     seat: number;
     name: string;
     seatToken: string;
-}) {
-    const state = useLiveState<ChispasState>({ game: CHISPAS_ID, code });
-
-    // Joined, but the host hasn't started (or advanced to) a published phase yet.
-    if (!state) {
-        return <LiveWaiting name={name} emoji={chispasManifest.emoji} />;
-    }
-
-    // Joined after the host started — sit out until the next game.
-    const inGame = state.players.some((player) => player.seat === seat);
-    if (!inGame) {
-        return <LateJoinCard name={name} />;
-    }
-
-    switch (state.phase) {
-        case 'answer':
-            return <AnswerPhone code={code} seat={seat} seatToken={seatToken} state={state} />;
-        case 'vote':
-            return <VotePhone code={code} seat={seat} seatToken={seatToken} state={state} />;
-        case 'reveal':
-            return <RevealPhone seat={seat} state={state} />;
-        case 'final':
-            return <FinalPhone seat={seat} state={state} />;
-    }
 }
 
-function AnswerPhone({
+function ChispasPhone(session: Session) {
+    const { code, seat, seatToken } = session;
+    const state = useGameState<ChispasState>({ game: CHISPAS_ID, code });
+    // Which answer is mine comes over this seat's own channel: in the public state it would tell
+    // the whole table who wrote what.
+    const secret = usePrivateState<OwnSecret>({
+        game: CHISPAS_ID,
+        code,
+        round: state?.inputRound ?? 0,
+        seat,
+        seatToken,
+        active: state?.phase === 'vote',
+    });
+
+    if (!state) return <LiveWaiting name={session.name} emoji={chispasManifest.emoji} />;
+    return <ChispasPhoneView {...session} state={state} secret={secret} />;
+}
+
+/** One player's screen. The host's own device renders this too when the host plays. */
+export function ChispasPhoneView({
     code,
     seat,
     seatToken,
+    name,
     state,
-}: {
-    code: number;
-    seat: number;
-    seatToken: string;
+    secret,
+    cheers,
+    controls,
+}: Session & {
     state: ChispasState;
+    secret: OwnSecret | null;
+    /** The table's reactions, when this device is also running the game. */
+    cheers?: Record<number, CheerInput>;
+    /** The host's button, in that same case. */
+    controls?: ReactNode;
 }) {
-    const [draft, setDraft] = useState('');
-    const [sent, setSent] = useState(false);
+    const { submit, failing } = useSubmitInput<PhoneInput>({
+        game: CHISPAS_ID,
+        code,
+        seat,
+        seatToken,
+    });
+    const { inputRound, phase, nonce } = state;
+    const send = useCallback(
+        (value: PhoneInput) => submit(inputRound, value),
+        [submit, inputRound],
+    );
 
-    // Reset per round; restore a previously-sent answer if the phone reloaded.
+    const inGame = state.players.some((player) => player.seat === seat);
+    useCue('turn', inGame && (phase === 'write' || phase === 'vote'), nonce);
+
+    if (!inGame) return <LateJoinCard name={name} />;
+    if (phase === 'final') return <FinalPhone seat={seat} state={state} controls={controls} />;
+
+    return (
+        <PhoneStage
+            className={ClassnameHelper.join(
+                'gap-4 short:gap-3',
+                // From the top: the keyboard covers the bottom half, and centred it would cover
+                // the button too.
+                phase === 'write' && '[justify-content:flex-start]',
+            )}
+        >
+            {phase === 'write' ? (
+                <WritePhone key={nonce} seat={seat} state={state} onSend={send} />
+            ) : phase === 'vote' ? (
+                <VotePhone
+                    key={nonce}
+                    seat={seat}
+                    state={state}
+                    // One from the round before may still be on its way out.
+                    secret={secret?.nonce === nonce ? secret : null}
+                    onSend={send}
+                />
+            ) : (
+                <>
+                    <RevealStage key={nonce} state={state} me={seat} />
+                    <MyRound seat={seat} state={state} />
+                    <CheerBar
+                        key={`cheer-${nonce}`}
+                        nonce={nonce}
+                        seat={seat}
+                        others={cheers}
+                        onSend={send}
+                    />
+                </>
+            )}
+            {failing && (
+                <p role="status" className="text-sm text-amber-300">
+                    Sin conexión. Lo seguimos intentando…
+                </p>
+            )}
+            {controls}
+        </PhoneStage>
+    );
+}
+
+const Prompt = ({ children }: { children: string }) => (
+    <h2 className="w-full text-balance break-words text-2xl font-extrabold text-white short:text-xl">
+        {children}
+    </h2>
+);
+
+function WritePhone({
+    seat,
+    state,
+    onSend,
+}: {
+    seat: number;
+    state: ChispasState;
+    onSend: (value: WriteInput) => void;
+}) {
+    const { nonce } = state;
+    const [saved] = useState(() => recall(seat, nonce));
+    const [draft, setDraft] = useState(saved.text);
+    const [done, setDone] = useState(saved.done);
+    const text = cleanAnswer(draft);
+    const timeUp = usePassed(state.endsAt === null ? [] : [state.endsAt]) > 0;
+
+    // At once when it is final or time is up; a while after the last keystroke when it is not.
+    const final = done || (timeUp && text !== '');
     useEffect(() => {
-        const prior = LocalStorageHelper.getLocalStorageItem<string>(
-            ansKey(code, state.gen, state.round),
-        );
-        if (prior) {
-            setDraft(prior);
-            setSent(true);
-        } else {
-            setDraft('');
-            setSent(false);
+        const deliver = () => {
+            remember(seat, { nonce, text: draft, done: final });
+            onSend({ nonce, text: draft, done: final });
+        };
+        if (final) {
+            deliver();
+            return;
         }
-    }, [code, state.gen, state.round]);
+        // A draft rubbed out has to reach the host too, or time would run out on the old one.
+        const timer = window.setTimeout(deliver, DRAFT_MS);
+        return () => window.clearTimeout(timer);
+    }, [seat, nonce, draft, final, onSend]);
 
-    const trimmed = draft.trim().slice(0, MAX_ANSWER);
-
-    const submit = async (event: FormEvent) => {
-        event.preventDefault();
-        if (trimmed.length === 0 || sent) return;
-        LocalStorageHelper.setLocalStorageItem(ansKey(code, state.gen, state.round), trimmed);
-        setSent(true);
-        await submitInput(
-            CHISPAS_ID,
-            code,
-            answerRound(state.gen, state.round),
-            seat,
-            { text: trimmed },
-            seatToken,
-        ).catch(() => {});
+    /** Said at once: the host may be about to close with the one that was sent. */
+    const reopen = () => {
+        setDone(false);
+        onSend({ nonce, text: draft, done: false });
     };
 
-    if (sent) {
+    if (final) {
         return (
-            <PhoneStage>
-                <Surface as="section" className="w-full max-w-sm p-8">
-                    <BiCheckCircle
-                        className={ClassnameHelper.join('mx-auto', acc.text)}
-                        size={44}
-                    />
-                    <p className="mt-3 text-lg font-semibold text-white">¡Respuesta enviada!</p>
-                    <p className="mt-2 text-sm text-gray-400">Espera a que voten los demás…</p>
-                    <Surface tone="inset" radius="xl" className="mt-4 px-4 py-2">
-                        <p className="text-sm text-gray-300">“{draft}”</p>
-                    </Surface>
+            <>
+                <PhaseLine state={state}>¡Enviada!</PhaseLine>
+                <Surface tone="inset" radius="2xl" className="w-full p-5">
+                    <p className="text-sm text-gray-400">{state.prompt}</p>
+                    <p className="mt-2 break-words text-xl font-bold text-white">{text}</p>
                 </Surface>
-            </PhoneStage>
+                <Progress state={state} me={seat} />
+                {!timeUp && (
+                    <Button variant="secondary" size="md" onPress={reopen}>
+                        Cambiarla
+                    </Button>
+                )}
+            </>
         );
     }
 
+    const finish = () => {
+        if (!text) return;
+        setDone(true);
+        feedback('lock');
+    };
+
     return (
-        <PhoneStage className="gap-4">
-            <Eyebrow>
-                Ronda {state.round}/{state.totalRounds}
-            </Eyebrow>
-            <h1 className="text-xl font-extrabold text-white">{state.prompt}</h1>
-            <form onSubmit={submit} className="flex w-full flex-col gap-4">
-                <TextArea
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    maxLength={MAX_ANSWER}
-                    autoFocus
-                    rows={3}
-                    align="left"
-                    placeholder="Escribe algo gracioso…"
-                    aria-label="Tu respuesta"
-                />
-                <div className="flex items-center justify-between text-xs text-gray-500">
-                    <span>Sé breve y con chispa ⚡</span>
-                    <span>
-                        {trimmed.length}/{MAX_ANSWER}
-                    </span>
-                </div>
-                <Button
-                    type="submit"
-                    variant="accent"
-                    accentClass={acc.solidButton}
-                    fullWidth
-                    isDisabled={trimmed.length === 0}
+        <>
+            <PhaseLine
+                state={state}
+            >{`Ahora escribe · ${state.round}/${state.totalRounds}`}</PhaseLine>
+            <Prompt>{state.prompt}</Prompt>
+            {timeUp ? (
+                <p className="text-gray-300">
+                    Se acabó el tiempo. Esta vez te toca votar y reírte.
+                </p>
+            ) : (
+                <form
+                    onSubmit={(event: FormEvent) => {
+                        event.preventDefault();
+                        finish();
+                    }}
+                    className="flex w-full flex-col gap-3"
                 >
-                    Enviar
-                </Button>
-            </form>
-        </PhoneStage>
+                    <TextArea
+                        value={draft}
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={(event: KeyboardEvent) => {
+                            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                            event.preventDefault();
+                            finish();
+                        }}
+                        maxLength={MAX_ANSWER_LENGTH}
+                        rows={2}
+                        autoFocus
+                        autoComplete="off"
+                        enterKeyHint="send"
+                        className="text-lg"
+                        placeholder={
+                            state.target === seat ? 'Va sobre ti. Defiéndete…' : 'Algo con chispa…'
+                        }
+                        aria-label="Tu respuesta"
+                    />
+                    <Button
+                        type="submit"
+                        variant="accent"
+                        accentClass={acc.solidButton}
+                        fullWidth
+                        isDisabled={!text}
+                    >
+                        {text ? 'Enviar' : 'Escribe algo para enviarlo'}
+                    </Button>
+                </form>
+            )}
+            <p className="text-sm text-gray-400">
+                {state.ready.length === 0
+                    ? 'Nadie sabrá que es tuya hasta el final.'
+                    : progressLabel(state, state.ready.length)}
+            </p>
+        </>
     );
 }
 
 function VotePhone({
-    code,
     seat,
-    seatToken,
     state,
+    secret,
+    onSend,
 }: {
-    code: number;
     seat: number;
-    seatToken: string;
     state: ChispasState;
+    secret: OwnSecret | null;
+    onSend: (value: VoteInput) => void;
 }) {
-    const answers: AnswerView[] = state.answers ?? [];
-    const [votedId, setVotedId] = useState<number | null>(null);
-    const [ownText, setOwnText] = useState<string | null>(null);
+    const { nonce, options } = state;
+    const [picks, setPicks] = useState(() => recall(seat, nonce).picks);
 
+    // After a reload, say again what was chosen: it may never have left this phone.
     useEffect(() => {
-        setVotedId(
-            LocalStorageHelper.getLocalStorageItem<number>(voteKey(code, state.gen, state.round)),
-        );
-        setOwnText(
-            LocalStorageHelper.getLocalStorageItem<string>(ansKey(code, state.gen, state.round)),
-        );
-    }, [code, state.gen, state.round]);
+        const { picks: saved } = recall(seat, nonce);
+        if (saved.length > 0) onSend({ nonce, picks: saved });
+    }, [seat, nonce, onSend]);
 
-    const castVote = async (id: number) => {
-        if (votedId !== null) return;
-        LocalStorageHelper.setLocalStorageItem(voteKey(code, state.gen, state.round), id);
-        setVotedId(id);
-        await submitInput(
-            CHISPAS_ID,
-            code,
-            voteRound(state.gen, state.round),
-            seat,
-            { choice: id },
-            seatToken,
-        ).catch(() => {});
+    if (!secret) {
+        return (
+            <>
+                <PhaseLine state={state}>A votar</PhaseLine>
+                <p className="text-sm text-gray-300">Barajando las respuestas…</p>
+            </>
+        );
+    }
+
+    const { own } = secret;
+    const needed = picksNeeded(state.players.length, options, own);
+    const double = votesEach(state.players.length) === 2;
+    const left = needed - picks.length;
+
+    const toggle = (id: number) => {
+        const next = picks.includes(id)
+            ? // With a single vote, tapping it again is no way to take it back: choose another.
+              needed === 1
+                ? picks
+                : picks.filter((pick) => pick !== id)
+            : needed === 1
+              ? [id]
+              : left > 0
+                ? [...picks, id]
+                : [...picks.slice(0, -1), id];
+        setPicks(next);
+        feedback(next.length === needed ? 'lock' : 'tap');
+        remember(seat, { nonce, picks: next });
+        onSend({ nonce, picks: next });
     };
 
-    return (
-        <PhoneStage className="gap-4">
-            <div className="shrink-0">
-                <Eyebrow>Vota la más graciosa</Eyebrow>
-                <p className="mt-2 text-sm text-gray-400">{state.prompt}</p>
-            </div>
+    const ask = !double
+        ? '¿Cuál te hace más gracia?'
+        : picks.length === 0
+          ? 'Primero, tu favorita'
+          : 'Y ahora, la segunda';
 
-            <ul className="flex w-full flex-col gap-3">
-                {answers.map((answer) => {
-                    const isOwn = ownText !== null && answer.text === ownText;
-                    const isChosen = votedId === answer.id;
-                    const locked = votedId !== null;
-                    return (
-                        <li key={answer.id}>
-                            {/*
-                             * A raw <button>: this is a SELECTABLE option, not an action — it has a
-                             * chosen state (the accent tint) that no button variant expresses, and
-                             * it is shaped like the list rows it sits among (`rounded-2xl`, the
-                             * app's row radius), not like a CTA. It takes the system's focus ring so
-                             * it still belongs; it keeps its own dimming, because `disabled` here
-                             * means "already voted" / "your own answer" — a state to READ, not an
-                             * action that's off. The primitive's grey disabled fill would erase the
-                             * tint that tells the player which one they picked.
-                             */}
-                            <button
-                                type="button"
-                                disabled={isOwn || locked}
-                                onClick={() => castVote(answer.id)}
-                                className={ClassnameHelper.join(
-                                    'w-full rounded-2xl px-4 py-4 text-left text-lg font-semibold text-white ring-1 ring-inset transition disabled:cursor-default',
-                                    FOCUS_RING,
-                                    isChosen ? acc.highlight : 'bg-white/5 ring-white/10',
-                                    isOwn && 'opacity-40',
-                                    !locked && !isOwn && 'active:scale-[0.99] hover:bg-white/10',
-                                    locked && !isChosen && 'opacity-60',
-                                )}
-                            >
-                                {answer.text}
-                                {isOwn && (
-                                    <span className="ml-2 text-xs font-normal text-gray-400">
-                                        (la tuya)
-                                    </span>
-                                )}
-                            </button>
-                        </li>
-                    );
-                })}
+    return (
+        <>
+            <PhaseLine state={state}>{left > 0 ? ask : '¡Votado!'}</PhaseLine>
+            <p className="w-full text-balance break-words text-lg font-bold text-white short:text-base">
+                {state.prompt}
+            </p>
+            <ul className="flex w-full flex-col gap-2">
+                {options
+                    .filter(({ id }) => id !== own)
+                    .map(({ id, text }) => {
+                        const position = picks.indexOf(id);
+                        const chosen = position !== -1;
+                        return (
+                            <li key={id}>
+                                <button
+                                    type="button"
+                                    aria-pressed={chosen}
+                                    onClick={() => toggle(id)}
+                                    className={ClassnameHelper.join(
+                                        'flex min-h-12 w-full items-center gap-3 rounded-2xl px-4 py-2.5 text-left font-semibold text-white ring-1 ring-inset transition active:scale-[0.99]',
+                                        FOCUS_RING,
+                                        chosen
+                                            ? acc.highlight
+                                            : 'bg-white/5 ring-white/15 hover:bg-white/10',
+                                        left === 0 && !chosen && 'text-gray-400',
+                                    )}
+                                >
+                                    <span className="min-w-0 flex-1 break-words">{text}</span>
+                                    {chosen && (
+                                        <span
+                                            className={ClassnameHelper.join('shrink-0', acc.text)}
+                                        >
+                                            {double ? (position === 0 ? '⚡⚡' : '⚡') : '⚡'}
+                                        </span>
+                                    )}
+                                </button>
+                            </li>
+                        );
+                    })}
             </ul>
-
-            {votedId !== null && (
-                <p className="shrink-0 text-sm text-emerald-300">
-                    ✓ Voto enviado. Mira la pantalla para los resultados.
-                </p>
-            )}
-        </PhoneStage>
-    );
-}
-
-/**
- * The round's result on my phone. Built from the same parts as `RankCard` (medallion + score
- * badge), so the round card and the final card are recognisably the same object — and winning a
- * round gets its own small celebration on the phone of the one person who probably isn't looking
- * at the TV right then.
- */
-function RevealPhone({ seat, state }: { seat: number; state: ChispasState }) {
-    const won = (state.winnerSeats ?? []).includes(seat);
-    const me = (state.scores ?? []).find((score) => score.seat === seat);
-    return (
-        <PhoneStage>
-            {won && <ConfettiBurst colors={acc.confetti} intensity="round" />}
-            <motion.div
-                className="w-full max-w-sm"
-                initial={{ opacity: 0, scale: 0.92, y: 10 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                transition={{ type: 'spring', stiffness: 240, damping: 20 }}
-            >
-                <Surface
-                    as="section"
-                    className="flex flex-col items-center gap-4 p-8 text-center short:gap-3 short:p-6"
-                >
-                    <span
-                        aria-hidden="true"
-                        className={ClassnameHelper.join(
-                            'flex h-20 w-20 items-center justify-center rounded-full text-4xl ring-1 ring-inset',
-                            won ? acc.highlight : 'bg-white/5 ring-white/10',
-                        )}
-                    >
-                        {won ? '🏆' : '⚡'}
-                    </span>
-                    <p
-                        className={ClassnameHelper.join(
-                            'text-2xl font-extrabold',
-                            won ? acc.text : 'text-white',
-                        )}
-                    >
-                        {won ? '¡Ganaste la ronda!' : 'Ronda terminada'}
+            {left > 0 ? (
+                own !== null && (
+                    <p className="text-xs text-gray-400">
+                        La tuya también se vota, pero no puedes elegirla.
                     </p>
-                    {me && <Chip className={won ? acc.chip : undefined}>{me.score} puntos</Chip>}
-                    <p className="text-sm text-gray-400">Mira la pantalla principal 📺</p>
-                </Surface>
-            </motion.div>
-        </PhoneStage>
+                )
+            ) : (
+                <Progress state={state} me={seat} />
+            )}
+        </>
     );
 }
 
-function FinalPhone({ seat, state }: { seat: number; state: ChispasState }) {
-    const scores = state.scores ?? [];
-    const rank = scores.findIndex((score) => score.seat === seat) + 1;
-    const me = scores[rank - 1];
+/** What the round has meant for this player, once the whole table has seen it. */
+function MyRound({ seat, state }: { seat: number; state: ChispasState }) {
+    const { done } = useReveal(state);
+    if (!done) return null;
+    const mine = state.result.find(({ seats }) => seats.includes(seat));
+    const board = standings(state);
+    const score = state.scores[seat] ?? 0;
+    const top = leaders(board);
+    const leading = top.some((line) => line.seat === seat);
     return (
-        <PhoneStage>
+        <div role="status" className="flex shrink-0 flex-col items-center gap-1">
+            <p className="text-xl font-extrabold text-white">
+                {!mine ? (
+                    'Te has quedado en blanco'
+                ) : mine.gained === 0 ? (
+                    'La tuya, ni un voto'
+                ) : (
+                    <>
+                        <span className={acc.text}>+{mine.gained}</span>
+                        {mine.votes.length > 0 && ` · ${votesLabel(mine.votes.length)}`}
+                    </>
+                )}
+            </p>
+            <p className="text-balance text-sm text-gray-300">
+                {score === 0
+                    ? 'Aún no has puntuado.'
+                    : `Llevas ${pointsLabel(score)}, vas en el puesto ${rankOf(board, seat)}.`}{' '}
+                {top[0] &&
+                    !leading &&
+                    `Manda ${listNames(top.map((line) => line.name))} con ${top[0].score}.`}
+            </p>
+        </div>
+    );
+}
+
+function FinalPhone({
+    seat,
+    state,
+    controls,
+}: {
+    seat: number;
+    state: ChispasState;
+    controls?: ReactNode;
+}) {
+    const board = standings(state);
+    const top = leaders(board);
+    const score = state.scores[seat] ?? 0;
+    const rank = score > 0 ? rankOf(board, seat) : 0;
+    const won = rank === 1;
+    useCue(won ? 'success' : 'fail', true, 'final');
+    return (
+        <PhoneStage className="gap-4 short:gap-3">
             <RankCard
+                // Without a point there is no place to celebrate, whoever else has none.
                 rank={rank}
-                fallbackEmoji="🎈"
+                fallbackEmoji={chispasManifest.emoji}
                 accent={acc}
-                caption={me && `${me.score} puntos`}
+                title={won && top.length > 1 ? '¡Empate en lo más alto!' : undefined}
+                caption={pointsLabel(score)}
+                hint={
+                    won
+                        ? 'La gracia de la mesa eres tú.'
+                        : top[0]
+                          ? `Gana ${listNames(top.map((line) => line.name))} con ${pointsLabel(top[0].score)}.`
+                          : 'Nadie ha puntuado. Esto pide revancha.'
+                }
             />
+            <BestAnswerLine state={state} />
+            <div className="flex w-full flex-col items-center gap-2">
+                <Eyebrow>Marcador</Eyebrow>
+                <PlayerChips
+                    aria-label="Marcador"
+                    players={board.map((line) => ({ ...line, note: String(line.score) }))}
+                    me={seat}
+                    accentChip={acc.chip}
+                />
+            </div>
+            {controls}
         </PhoneStage>
     );
 }
