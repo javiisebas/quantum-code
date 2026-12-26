@@ -7,7 +7,7 @@ import type { RoomSignal } from './signals';
  * several replicas a phone may miss a signal, and its slow poll is what covers that.
  */
 
-const MAX_PER_ROOM = 40; // 24 seats, the board and a few reconnections still closing.
+const MAX_PER_ROOM = 40; // A full table, the board and the reconnections still closing.
 const MAX_PER_PROCESS = 2_000;
 
 type Listener = (signal: RoomSignal) => void;

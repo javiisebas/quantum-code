@@ -19,6 +19,8 @@ export interface SegmentedProps<T extends string> {
     accentClass: string;
     isDisabled?: boolean;
     'aria-label': string;
+    /** Id of the text that explains the choice. */
+    'aria-describedby'?: string;
 }
 
 /**
@@ -32,6 +34,7 @@ export function Segmented<T extends string>({
     accentClass,
     isDisabled = false,
     'aria-label': ariaLabel,
+    'aria-describedby': ariaDescribedBy,
 }: SegmentedProps<T>) {
     const thumbId = useId();
     const radioProps = useRadioGroup({
@@ -44,6 +47,7 @@ export function Segmented<T extends string>({
         <div
             role="radiogroup"
             aria-label={ariaLabel}
+            aria-describedby={ariaDescribedBy}
             aria-disabled={isDisabled || undefined}
             className="flex w-full flex-wrap gap-1 rounded-xl bg-white/5 p-1 ring-1 ring-inset ring-white/15"
         >

@@ -196,6 +196,7 @@ export function useSintoniaEngine(session: LiveSession<Spectrum>) {
         state,
         rules,
         secret: secretIsLive ? secret : null,
+        /** There is something to close with. A `guess` without a single needle can only be skipped. */
         canForce: phase === 'bet' || Object.keys(dials).length > 0,
         start,
         skip,

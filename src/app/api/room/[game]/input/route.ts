@@ -3,7 +3,7 @@ import { parseCode } from '@/platform/room';
 import { SERVER_TIME_HEADER } from '@/platform/room/clock';
 import { putInput, readInputs } from '@/platform/room/live-store';
 import { verifyHost, verifySeat } from '@/platform/room/room-store';
-import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
+import { HOST_TOKEN_HEADER, MAX_SEAT, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
 import { NextResponse } from 'next/server';
 
 /**
@@ -21,7 +21,6 @@ import { NextResponse } from 'next/server';
 
 type RouteContext = { params: Promise<{ game: string }> };
 
-const MAX_SEAT = 24; // matches the room-store seat ceiling.
 const MAX_ROUND = 1_000_000; // rounds are `epoch * 1000 + step`; the bound only stops junk.
 const MAX_VALUE_BYTES = 16 * 1024; // a single answer/vote/name — small.
 
@@ -106,7 +105,6 @@ export async function GET(request: Request, { params }: RouteContext) {
 
     try {
         // A genuine auth FAILURE (verifyHost → false) is a real 401 — never a silent empty read.
-        // Only a transient store error (a throw below) falls back to the resilient `{inputs:{}}`.
         if (!token || !(await verifyHost(mod.namespace, code, token))) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
@@ -118,6 +116,7 @@ export async function GET(request: Request, { params }: RouteContext) {
         );
     } catch (error: unknown) {
         console.error(`Failed to read ${game} inputs:`, error);
-        return NextResponse.json({ inputs: {} });
+        // Never an empty 200: the host would take it for «nobody has answered» and close the round.
+        return NextResponse.json({ error: 'Failed to read inputs' }, { status: 500 });
     }
 }

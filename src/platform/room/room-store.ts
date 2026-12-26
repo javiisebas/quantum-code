@@ -26,7 +26,7 @@ import { Redis } from '@upstash/redis';
 
 import { generateCode } from './code';
 import { emitRoomSignal } from './signal-bus';
-import type { SeatClaim } from './tokens';
+import { MAX_SEAT, type SeatClaim } from './tokens';
 
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days.
 
@@ -115,7 +115,7 @@ interface RoomStore {
      * secret token that proves ownership of it. Each device claims a unique seat and later
      * proves it to read its private slice and submit its own input.
      */
-    claimSeat(namespace: string, code: number): Promise<SeatClaim>;
+    claimSeat(namespace: string, code: number): Promise<SeatClaim | null>;
     /** Whether `token` is the host token stored for this room. */
     verifyHost(namespace: string, code: number, token: string): Promise<boolean>;
     /** Whether `token` is the token issued for `seat` in this room. */
@@ -162,6 +162,15 @@ const createRedisStore = (url: string, token: string): RoomStore => {
                 // authoritative result. Fall back to our candidate only if it vanished
                 // (deleted/expired) between the SET and the GET.
                 const existing = parseStored<T>(await client.get<T | string>(key));
+                // The host is back in its room: it has to outlive the game about to be played.
+                await Promise.all(
+                    [
+                        key,
+                        metaKey(namespace, code),
+                        seatKey(namespace, code),
+                        seatTokensKey(namespace, code),
+                    ].map((record) => client.expire(record, TTL_SECONDS)),
+                );
                 return { value: existing ?? value, created: false, hostToken: null };
             } catch (error: unknown) {
                 throw wrapError('writing', error);
@@ -196,6 +205,7 @@ const createRedisStore = (url: string, token: string): RoomStore => {
                 // vanished between the SET and the GET (expired) means the code is free again,
                 // which for our purposes is the same as having won it.
                 const owner = await client.get<string>(key);
+                if (owner === game) await client.expire(key, TTL_SECONDS);
                 return owner ?? game;
             } catch (error: unknown) {
                 throw wrapError('reserving a code for', error);
@@ -230,6 +240,7 @@ const createRedisStore = (url: string, token: string): RoomStore => {
                 // Atomic INCR returns the new value; first claimer gets seat 1.
                 const seat = await client.incr(counter);
                 await client.expire(counter, TTL_SECONDS);
+                if (seat > MAX_SEAT) return null;
                 // Mint and record this seat's capability token.
                 const seatToken = newToken();
                 const tokens = seatTokensKey(namespace, code);
@@ -315,6 +326,7 @@ const createMemoryStore = (): RoomStore => {
             const key = roomKey(namespace, code);
             const existing = readLive<T>(key);
             if (existing !== null) {
+                map.set(key, { value: existing, expiresAt: Date.now() + TTL_SECONDS * 1000 });
                 return { value: existing, created: false, hostToken: null };
             }
             map.set(key, { value, expiresAt: Date.now() + TTL_SECONDS * 1000 });
@@ -333,7 +345,7 @@ const createMemoryStore = (): RoomStore => {
         async reserveCode(code: number, game: string) {
             const key = codeKey(code);
             const owner = readLiveFrom<string>(codeIndex, key);
-            if (owner !== null) {
+            if (owner !== null && owner !== game) {
                 return owner;
             }
             codeIndex.set(key, { value: game, expiresAt: Date.now() + TTL_SECONDS * 1000 });
@@ -354,6 +366,7 @@ const createMemoryStore = (): RoomStore => {
         async claimSeat(namespace: string, code: number) {
             const key = seatKey(namespace, code);
             const seat = (seats.get(key) ?? 0) + 1;
+            if (seat > MAX_SEAT) return null;
             seats.set(key, seat);
             const seatToken = newToken();
             const tokens = seatTokensKey(namespace, code);
@@ -476,8 +489,11 @@ export const allocateCode = async (game: string): Promise<number> => {
     throw new Error('Could not allocate a free join code');
 };
 
-/** Claim the next 1-based seat in a room (atomic), with the token that proves ownership. */
-export const claimSeat = (namespace: string, code: number): Promise<SeatClaim> =>
+/**
+ * Claim the next 1-based seat in a room (atomic), with the token that proves ownership. Null when
+ * the room has handed out all it can.
+ */
+export const claimSeat = (namespace: string, code: number): Promise<SeatClaim | null> =>
     getStore().claimSeat(namespace, code);
 
 /** Whether `token` is the host token issued when this room was created. */

@@ -24,15 +24,12 @@ export function HostControls({ engine }: { engine: SintoniaEngine }) {
             return (
                 <HostActions
                     secondary={[
-                        {
-                            label: !canForce
-                                ? 'Esperando la primera aguja'
-                                : timeUp
-                                  ? '¡Tiempo! Cerrar ya'
-                                  : 'No esperar más',
-                            onPress: engine.force,
-                            isDisabled: !canForce,
-                        },
+                        canForce
+                            ? {
+                                  label: timeUp ? '¡Tiempo! Cerrar ya' : 'No esperar más',
+                                  onPress: engine.force,
+                              }
+                            : { label: 'Saltar este turno', onPress: engine.skip },
                     ]}
                 />
             );

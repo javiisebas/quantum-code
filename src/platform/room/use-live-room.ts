@@ -75,7 +75,7 @@ function useHeldChannel(game: string, code: number | null, channel: SignalChanne
 
 /**
  * Phone side: the room's current public state, kept fresh. Re-renders only when the host publishes
- * a new `rev`. Returns `null` until the first successful read.
+ * a new `rev`. `null` until the first successful read, and again if the room is closed.
  */
 export function useLiveState<S>({
     game,
@@ -103,9 +103,10 @@ export function useLiveState<S>({
             read: async (signal) => {
                 const doc = await fetchState<S>(game, code, signal);
                 // Any other `rev`, even a lower one: the host may be on another device by now.
-                if (signal.aborted || !doc || doc.rev === lastRev) return;
-                lastRev = doc.rev;
-                setState(doc.state);
+                if (signal.aborted || doc?.rev === lastRev) return;
+                // Gone after having been there: the room was closed.
+                lastRev = doc?.rev ?? null;
+                setState(doc?.state ?? null);
             },
             isKnown: (notice) => notice.type === 'state' && notice.rev === lastRev,
         });

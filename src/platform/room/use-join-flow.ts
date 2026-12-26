@@ -3,7 +3,7 @@
 import { parseJoinCode } from '@/platform/room/join-target';
 import { resolveJoinCode } from '@/platform/room/room-client';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** Why a join attempt didn't go through — each maps to one sentence the player can act on. */
 export type JoinError = 'unknown' | 'closed' | 'scan' | 'network';
@@ -13,6 +13,12 @@ export interface JoinTarget {
     game: string;
     name: string;
     emoji: string;
+}
+
+/** The room page this screen is standing on: going to where we already are would do nothing. */
+export interface JoinHere {
+    path: string;
+    retry: () => void;
 }
 
 /**
@@ -36,8 +42,14 @@ const CONFIRM_BEAT_MS = 800;
  * Every outcome now says what happened — a failure names its reason (`error`), and a success
  * names the game it found (`resolved`) — instead of silently moving the player somewhere.
  */
-export function useJoinFlow(initialCode = '', initialError: JoinError | null = null) {
+export function useJoinFlow(
+    initialCode = '',
+    initialError: JoinError | null = null,
+    here: JoinHere | null = null,
+) {
     const router = useRouter();
+    const hereRef = useRef(here);
+    hereRef.current = here;
     const [code, setCode] = useState(initialCode);
     const [scanning, setScanning] = useState(false);
     const [error, setError] = useState<JoinError | null>(initialError);
@@ -50,10 +62,11 @@ export function useJoinFlow(initialCode = '', initialError: JoinError | null = n
     // into a game they have already left.
     useEffect(() => {
         if (!hit) return;
-        const timer = setTimeout(
-            () => router.push(`/join/${hit.target.game}?code=${hit.digits}`),
-            CONFIRM_BEAT_MS,
-        );
+        const timer = setTimeout(() => {
+            const path = `/join/${hit.target.game}?code=${hit.digits}`;
+            if (hereRef.current?.path === path) hereRef.current.retry();
+            else router.push(path);
+        }, CONFIRM_BEAT_MS);
         return () => clearTimeout(timer);
     }, [hit, router]);
 

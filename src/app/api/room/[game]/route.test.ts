@@ -9,7 +9,7 @@ delete process.env.UPSTASH_REDIS_KV_REST_API_TOKEN;
 import { describe, expect, it, vi } from 'vitest';
 import { gameManifests } from '@/games/registry';
 import { claimSeat, readRoom, reserveCode, writeRoomIfAbsent } from '@/platform/room/room-store';
-import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
+import { HOST_TOKEN_HEADER, MAX_SEAT, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
 import { DELETE, GET, POST } from './route';
 import { GET as GET_PRIVATE, PUT as PUT_PRIVATE } from './private/route';
 import { POST as CLAIM_SEAT } from './seat/route';
@@ -107,6 +107,12 @@ const openRoom = async (game: string, code: number): Promise<string> => {
     return hostToken;
 };
 
+const sit = async (game: string, code: number) => {
+    const claim = await claimSeat(game, code);
+    if (!claim) throw new Error('The room is full');
+    return claim;
+};
+
 describe('POST /api/room/[game] — the payload is public, so it can hold nothing', () => {
     it.each(gameManifests.map(({ id }) => id))(
         '%s refuses anything besides the marker',
@@ -145,8 +151,8 @@ describe('/api/room/[game]/private — a secret is sealed to its seat', () => {
     it('only the host writes it and only that seat reads it', async () => {
         const code = 310020;
         const hostToken = await openRoom('spyfall', code);
-        const ana = await claimSeat('spyfall', code);
-        const bea = await claimSeat('spyfall', code);
+        const ana = await sit('spyfall', code);
+        const bea = await sit('spyfall', code);
 
         expect((await putPrivate('spyfall', code, ana.seat, SECRET)).status).toBe(401);
         expect((await putPrivate('spyfall', code, ana.seat, SECRET, bea.token)).status).toBe(401);
@@ -163,7 +169,7 @@ describe('/api/room/[game]/private — a secret is sealed to its seat', () => {
     it('400s a seat out of range', async () => {
         await openRoom('spyfall', 310021);
         expect((await getPrivate('spyfall', 310021, 0, 'x')).status).toBe(400);
-        expect((await getPrivate('spyfall', 310021, 25, 'x')).status).toBe(400);
+        expect((await getPrivate('spyfall', 310021, MAX_SEAT + 1, 'x')).status).toBe(400);
     });
 });
 
@@ -218,5 +224,12 @@ describe('POST /api/room/[game]/seat — a seat can only be claimed in a room th
         expect(claim.seat).toBe(1);
         expect(typeof claim.token).toBe('string');
         expect(claim.token.length).toBeGreaterThan(0);
+    });
+
+    it('409s when the room has no seats left', async () => {
+        const code = 320011;
+        await openRoom('spyfall', code);
+        for (let seat = 1; seat <= MAX_SEAT; seat += 1) await sit('spyfall', code);
+        expect((await claimSeatRoute('spyfall', code)).status).toBe(409);
     });
 });

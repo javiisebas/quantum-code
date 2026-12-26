@@ -25,6 +25,7 @@ import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 're
 import { BiJoystick, BiPlay } from 'react-icons/bi';
 import { accentOf } from '../accents';
 import { useGameOptions } from '../options';
+import { listNames } from '../text';
 import { HostSessionProvider } from './host-session';
 import {
     bucketsOf,
@@ -35,9 +36,12 @@ import {
     LOBBY_STATE,
     LobbyState,
     nextEpoch,
+    readRemovedPlayers,
+    RemovedPlayers,
     ROSTER_ROUND,
     RosterEntry,
     rosterFromInputs,
+    splitRoster,
 } from './live-session';
 import { NAME_KEY, NameForm } from './LivePlayerShell';
 import {
@@ -63,7 +67,7 @@ interface LiveLobbyProps<T> {
     /** The game's cards, for the options window and `session.options`. */
     content?: GameContent<T>;
     /**
-     * Offer «Yo también juego»: this device claims a real seat, like any phone. Only for games
+     * Offer «Yo juego»: this device claims a real seat, like any phone. Only for games
      * that can hide their board behind the host's own player view.
      */
     hostCanPlay?: boolean;
@@ -79,7 +83,7 @@ type Phase =
     | 'lobby'
     /** There is a saved game and the server is being asked whether its room is still alive. */
     | 'restoring'
-    /** There is a saved game but nobody to ask. */
+    /** There is a saved game but the server could not say whether its room is alive. */
     | 'offline'
     /** The saved game is from a while ago: ask before jumping into it. */
     | 'offer'
@@ -88,12 +92,13 @@ type Phase =
 
 const lobbyKey = (game: string) => `quantum:live-host:${game}`;
 const sessionKey = (game: string) => `quantum:live-session:${game}`;
+const removedKey = (game: string) => `quantum:live-removed:${game}`;
 const epochKey = (game: string) => `quantum:live-epoch:${game}`;
 
 interface PersistedLobby {
     code: number;
     hostToken: string;
-    /** «Yo también juego» was pressed in this room. */
+    /** «Yo juego» was pressed in this room. */
     hostPlays?: boolean;
 }
 
@@ -144,6 +149,8 @@ function LiveRoom<T>({
     const [joinError, setJoinError] = useState(false);
     /** Who played the last game here: the roster until the server repeats it. */
     const [knownPlayers, setKnownPlayers] = useState<LivePlayer[]>([]);
+    /** Who the host has taken out of this room. */
+    const [removedPlayers, setRemovedPlayers] = useState<LivePlayer[]>([]);
     /** The room is older than this lobby: phones may be showing a game that is over. */
     const [reopened, setReopened] = useState(false);
 
@@ -166,8 +173,10 @@ function LiveRoom<T>({
         forgetGame();
         setHostSeat(null);
         setKnownPlayers([]);
+        setRemovedPlayers([]);
+        LocalStorageHelper.removeLocalStorageItem(removedKey(game));
         setReopened(false);
-    }, [forgetGame]);
+    }, [game, forgetGame]);
 
     const startNewRoom = useCallback(async () => {
         setPhase('creating');
@@ -312,6 +321,12 @@ function LiveRoom<T>({
             // The code, the QR and the host's own seat need no network to be back on screen.
             setCode(roomCode);
             setHostToken(persisted.hostToken);
+            setRemovedPlayers(
+                readRemovedPlayers(
+                    LocalStorageHelper.getLocalStorageItem<unknown>(removedKey(game)),
+                    roomCode,
+                ),
+            );
             if (plays && claim) setHostSeat({ ...claim, name });
             setPhase(saved ? 'restoring' : 'lobby');
 
@@ -393,12 +408,26 @@ function LiveRoom<T>({
     });
     // The host's own seat counts from the moment it is claimed, and whoever has just played from
     // the moment the lobby is back: the roster may take a second to say so itself.
-    const players = useMemo(() => {
+    const { players, removed } = useMemo(() => {
         const known: Record<number, RosterEntry> = {};
         for (const { seat, name } of knownPlayers) known[seat] = { name };
         const own = hostSeat ? { [hostSeat.seat]: { name: hostSeat.name } } : {};
-        return rosterFromInputs({ ...known, ...rosterInputs, ...own });
-    }, [knownPlayers, rosterInputs, hostSeat]);
+        return splitRoster(
+            rosterFromInputs({ ...known, ...rosterInputs, ...own }),
+            removedPlayers,
+            hostSeat?.seat ?? null,
+        );
+    }, [knownPlayers, rosterInputs, hostSeat, removedPlayers]);
+
+    const keepRemoved = (next: LivePlayer[]) => {
+        if (code === null) return;
+        setRemovedPlayers(next);
+        LocalStorageHelper.setLocalStorageItem<RemovedPlayers>(removedKey(game), {
+            code,
+            players: next,
+        });
+    };
+    const others = ({ seat }: LivePlayer) => removedPlayers.filter((out) => out.seat !== seat);
 
     usePublishedState<LobbyState>({
         game,
@@ -439,10 +468,23 @@ function LiveRoom<T>({
 
     if (phase === 'offline') {
         return (
-            <RoomError
-                title="Sin conexión"
-                message="Tu partida está guardada en este dispositivo. En cuanto vuelva la conexión, sigues donde estabas."
-                onRetry={boot}
+            <SavedGameCard
+                manifest={manifest}
+                title="No hemos podido volver a la sala"
+                message="La partida está guardada en este dispositivo. Reinténtalo y seguís donde estabais."
+                accentClass={acc.solidButton}
+                resumeLabel="Reintentar"
+                onResume={boot}
+                onDiscard={() =>
+                    openModal(
+                        <ConfirmModal
+                            title="¿Empezar de cero?"
+                            message="Se pierde la partida guardada y se abre una sala nueva, con otro código. Quien quiera jugar tendrá que volver a entrar."
+                            confirmLabel="Abrir sala nueva"
+                            onConfirm={abandonRoom}
+                        />,
+                    )
+                }
             />
         );
     }
@@ -475,10 +517,12 @@ function LiveRoom<T>({
 
     if (phase === 'offer' && offered) {
         return (
-            <ResumeOffer
+            <SavedGameCard
                 manifest={manifest}
-                players={offered.players}
+                title="Dejasteis una partida a medias"
+                message={listNames(offered.players.map((player) => player.name))}
                 accentClass={acc.solidButton}
+                resumeLabel="Seguir con ella"
                 onResume={() => play({ code, hostToken }, offered, offered.engine)}
                 onDiscard={toLobby}
             />
@@ -499,7 +543,11 @@ function LiveRoom<T>({
     return (
         <HostLobby manifest={manifest} code={code}>
             <LobbyPanel
-                names={players.map((player) => player.name)}
+                players={players}
+                ownSeat={hostSeat?.seat}
+                onRemove={(player) => keepRemoved([...others(player), player])}
+                removed={removed}
+                onRestore={(player) => keepRemoved(others(player))}
                 min={minPlayers}
                 max={maxPlayers}
                 accentChip={acc.chip}
@@ -582,17 +630,21 @@ function LiveRoom<T>({
     );
 }
 
-/** A game from earlier today is still there: go on with it, or leave it behind. */
-function ResumeOffer({
+/** A game is kept on this device: go on with it, or leave it behind. */
+function SavedGameCard({
     manifest,
-    players,
+    title,
+    message,
     accentClass,
+    resumeLabel,
     onResume,
     onDiscard,
 }: {
     manifest: GameManifest;
-    players: LivePlayer[];
+    title: string;
+    message: string;
     accentClass: string;
+    resumeLabel: string;
     onResume: () => void;
     onDiscard: () => void;
 }) {
@@ -602,12 +654,8 @@ function ResumeOffer({
             <ScreenBody>
                 <Surface as="section" className="flex w-full flex-col gap-6 p-6 text-center sm:p-8">
                     <div className="flex flex-col gap-2">
-                        <h2 className="text-2xl font-bold text-white">
-                            Dejasteis una partida a medias
-                        </h2>
-                        <p className="text-sm text-gray-400">
-                            {players.map((player) => player.name).join(', ')}
-                        </p>
+                        <h2 className="text-2xl font-bold text-white">{title}</h2>
+                        <p className="text-sm text-gray-400">{message}</p>
                     </div>
                     <div className="flex flex-col gap-3">
                         <Button
@@ -616,7 +664,7 @@ function ResumeOffer({
                             fullWidth
                             onPress={onResume}
                         >
-                            Seguir con ella
+                            {resumeLabel}
                         </Button>
                         <Button variant="secondary" fullWidth onPress={onDiscard}>
                             Empezar de cero

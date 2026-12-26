@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 // CI injects PLACEHOLDER Upstash creds so the app can construct a Redis client at
 // build time. For this unit test we want the in-memory backend, so strip any creds
@@ -20,6 +20,13 @@ import {
     verifySeat,
     writeRoomIfAbsent,
 } from './room-store';
+import { MAX_SEAT } from './tokens';
+
+const sit = async (namespace: string, code: number) => {
+    const claim = await claimSeat(namespace, code);
+    if (!claim) throw new Error('The room is full');
+    return claim;
+};
 
 /**
  * Room store behaviour on the in-memory backend (no Redis creds in test env). Covers
@@ -63,16 +70,41 @@ describe('room-store (in-memory backend)', () => {
 
     it('claimSeat hands out unique, increasing 1-based seats, each with a token', async () => {
         const ns = 't-seat';
-        const s1 = await claimSeat(ns, 100005);
-        const s2 = await claimSeat(ns, 100005);
-        const s3 = await claimSeat(ns, 100005);
+        const s1 = await sit(ns, 100005);
+        const s2 = await sit(ns, 100005);
+        const s3 = await sit(ns, 100005);
         expect([s1.seat, s2.seat, s3.seat]).toEqual([1, 2, 3]);
         // Each seat gets a distinct, non-empty token.
         const tokens = [s1.token, s2.token, s3.token];
         expect(tokens.every((t) => typeof t === 'string' && t.length > 0)).toBe(true);
         expect(new Set(tokens).size).toBe(3);
         // A different room has its own counter.
-        expect((await claimSeat(ns, 100006)).seat).toBe(1);
+        expect((await sit(ns, 100006)).seat).toBe(1);
+    });
+
+    it('claimSeat stops at the ceiling the other routes accept', async () => {
+        for (let seat = 1; seat <= MAX_SEAT; seat += 1) await sit('t-full', 100020);
+        expect(await claimSeat('t-full', 100020)).toBeNull();
+        expect(await claimSeat('t-full', 100020)).toBeNull();
+    });
+
+    it('a room and its code live on from the day the host comes back', async () => {
+        vi.useFakeTimers();
+        try {
+            const days = (n: number) => n * 24 * 60 * 60 * 1000;
+            await reserveCode(100021, 'bomba');
+            await writeRoomIfAbsent('bomba', 100021, { v: 1 });
+            vi.advanceTimersByTime(days(6));
+            await reserveCode(100021, 'bomba');
+            await writeRoomIfAbsent('bomba', 100021, { v: 2 });
+            vi.advanceTimersByTime(days(6));
+            expect(await readRoom('bomba', 100021)).toEqual({ v: 1 });
+            expect(await resolveCode(100021)).toBe('bomba');
+            vi.advanceTimersByTime(days(2));
+            expect(await readRoom('bomba', 100021)).toBeNull();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     describe('capability tokens', () => {
@@ -98,8 +130,8 @@ describe('room-store (in-memory backend)', () => {
         it('verifySeat accepts only that seat’s own token', async () => {
             const ns = 't-seat-verify';
             const code = 100009;
-            const a = await claimSeat(ns, code);
-            const b = await claimSeat(ns, code);
+            const a = await sit(ns, code);
+            const b = await sit(ns, code);
             expect(await verifySeat(ns, code, a.seat, a.token)).toBe(true);
             expect(await verifySeat(ns, code, b.seat, b.token)).toBe(true);
             // A seat can't act as another seat, even with a real (different) token.

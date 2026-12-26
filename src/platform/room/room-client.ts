@@ -7,6 +7,7 @@
  * get-then-create race.
  */
 
+import { RoomFullError, RoomRejectedError } from './live-client';
 import { HOST_TOKEN_HEADER, type RoomCreation, type SeatClaim } from './tokens';
 
 const roomUrl = (game: string, code: number): string =>
@@ -93,9 +94,10 @@ export const deleteRoom = async (game: string, code: number, hostToken: string):
 };
 
 /**
- * Claim the next 1-based seat in a room . Returns the
- * seat plus the secret token that proves ownership of it — the caller persists both together
- * and presents the token to submit that seat's input or read its private data.
+ * Claim the next 1-based seat in a room. Returns it with the secret token that proves ownership:
+ * the caller persists both together and presents the token to submit that seat's input or read its
+ * private data. Throws `RoomFullError`, `RoomRejectedError` when there is no such room, or a plain
+ * error when it is worth trying again.
  */
 export const claimSeat = async (game: string, code: number): Promise<SeatClaim> => {
     const response = await fetch(`/api/room/${encodeURIComponent(game)}/seat`, {
@@ -104,6 +106,8 @@ export const claimSeat = async (game: string, code: number): Promise<SeatClaim> 
         body: JSON.stringify({ code }),
     });
 
+    if (response.status === 409) throw new RoomFullError();
+    if (response.status === 404) throw new RoomRejectedError('Room not found');
     if (!response.ok) {
         throw new Error(`Failed to claim seat: ${response.statusText}`);
     }

@@ -213,6 +213,29 @@ describe('teams', () => {
         expect(game.psychic.seat).toBe(3);
     });
 
+    it('skips a turn nobody is left to aim in, without scoring it', () => {
+        const start = startTeams();
+        const guessing = reducer(start, { type: 'clue', card: 0, clue: 'x', now: 0 });
+        const game = reducer(guessing, { type: 'skip', deal: dealAt(50, 'm') });
+        expect(game).toMatchObject({
+            phase: 'clue',
+            activeTeam: 0,
+            round: 1,
+            turn: 2,
+            clue: '',
+            spectrum: null,
+            guessEndsAt: null,
+            scores: start.scores,
+        });
+        expect(game.psychic.seat).toBe(3);
+    });
+
+    it('does not skip once there is a needle to bet on', () => {
+        const guessing = reducer(startTeams(), { type: 'clue', card: 0, clue: 'x', now: 0 });
+        const betting = reducer(guessing, { type: 'closeGuess', dials: { 3: 40 } });
+        expect(reducer(betting, { type: 'skip', deal: dealAt(50, 'm') })).toBe(betting);
+    });
+
     it('needs two players a side', () => {
         expect(canPlayTeams(3)).toBe(false);
         expect(teamsAreValid(table(4), TEAMS)).toBe(true);

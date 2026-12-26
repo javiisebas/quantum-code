@@ -81,6 +81,7 @@ function SettingField({
                         onChange={onChange}
                         accentClass={accentClass}
                         aria-label={setting.label}
+                        aria-describedby={setting.hint ? `${id}-hint` : undefined}
                     />
                 </div>
             );
@@ -167,7 +168,7 @@ export function OptionsPanel<T>({
                 <div className="flex min-w-0 flex-col">
                     <span className="text-lg font-bold">Opciones</span>
                     <span className="truncate text-xs font-medium text-gray-400">
-                        {manifest.name} · desde la próxima ronda
+                        {manifest.name} · para la próxima partida
                     </span>
                 </div>
             </ModalHeader>

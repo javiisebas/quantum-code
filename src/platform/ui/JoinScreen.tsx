@@ -1,7 +1,12 @@
 'use client';
 
 import { gameManifests } from '@/games/registry';
-import { useJoinFlow, type JoinError, type JoinTarget } from '@/platform/room/use-join-flow';
+import {
+    useJoinFlow,
+    type JoinError,
+    type JoinHere,
+    type JoinTarget,
+} from '@/platform/room/use-join-flow';
 import { Button } from '@/platform/ui/Button';
 import { Chip } from '@/platform/ui/Chip';
 import { CodeInput } from '@/platform/ui/CodeInput';
@@ -78,10 +83,12 @@ const ResolvedTarget = ({ target }: { target: JoinTarget }) => (
 export function JoinScreen({
     initialCode = '',
     initialError = null,
+    here = null,
 }: {
     /** Pre-filled digits — a scanned link whose room is gone comes back here with them. */
     initialCode?: string;
     initialError?: JoinError | null;
+    here?: JoinHere | null;
 }) {
     const {
         code,
@@ -96,7 +103,7 @@ export function JoinScreen({
         submitIfValid,
         openScanner,
         closeScanner,
-    } = useJoinFlow(initialCode, initialError);
+    } = useJoinFlow(initialCode, initialError, here);
 
     return (
         // The one page rail, the one top bar. The wordmark used to be an eyebrow floating in the

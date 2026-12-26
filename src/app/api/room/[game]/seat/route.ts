@@ -52,6 +52,7 @@ export async function POST(request: Request, { params }: RouteContext) {
         // it owns the seat (submitting its input, reading its private slice). No token is
         // required to claim — claiming is exactly how a device first obtains one.
         const claim = await claimSeat(mod.namespace, code);
+        if (!claim) return NextResponse.json({ error: 'Room is full' }, { status: 409 });
         return NextResponse.json(claim);
     } catch (error: unknown) {
         console.error(`Failed to claim seat in ${game} room:`, error);

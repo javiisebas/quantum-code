@@ -330,8 +330,8 @@ export const reducer = (game: Game, action: Action): Game => {
             return dealTurn({ ...game, suddenDeath: next.suddenDeath }, action.deal, next.team);
         }
         case 'skip': {
-            // The psychic is stuck or gone: same team, same round, next psychic.
-            if (game.phase !== 'clue') return game;
+            // The psychic is stuck, or whoever had to aim is gone: same team, same round, next psychic.
+            if (game.phase !== 'clue' && game.phase !== 'guess') return game;
             if (game.mode === 'teams') {
                 return dealTurn({ ...game, round: game.round - 1 }, action.deal, game.activeTeam);
             }

@@ -2,6 +2,7 @@
 
 import { Button } from '@/platform/ui/Button';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
+import { useRadioGroup } from '@/platform/ui/radio-group';
 import { Surface } from '@/platform/ui/Surface';
 import { ClassnameHelper } from '@/platform/util/classnames';
 import { useState } from 'react';
@@ -40,9 +41,9 @@ export function Setup({
     );
     const ready = mode === 'solo' || teamsAreValid(players, teams);
 
-    const options: { id: Mode; title: string; text: string; disabled?: boolean }[] = [
+    const options: { value: Mode; title: string; text: string; disabled?: boolean }[] = [
         {
-            id: 'teams',
+            value: 'teams',
             title: 'Por equipos',
             text: teamsAllowed
                 ? `Una aguja por equipo y el rival apuesta. A ${rules.winningScore} puntos.`
@@ -50,11 +51,12 @@ export function Setup({
             disabled: !teamsAllowed,
         },
         {
-            id: 'solo',
+            value: 'solo',
             title: 'Cada uno a lo suyo',
             text: `Todos apuntáis en secreto. ${soloRounds(players.length, rules.roundsPerPlayer)} rondas.`,
         },
     ];
+    const radioProps = useRadioGroup({ items: options, value: mode, onChange: setMode });
 
     return (
         <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-5 short:gap-3">
@@ -66,17 +68,13 @@ export function Setup({
             >
                 {options.map((option) => (
                     <button
-                        key={option.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={mode === option.id}
-                        disabled={option.disabled}
-                        onClick={() => setMode(option.id)}
+                        key={option.value}
+                        {...radioProps(option)}
                         className={ClassnameHelper.join(
                             'rounded-2xl p-4 text-left ring-1 ring-inset transition',
                             'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/60',
                             'disabled:cursor-not-allowed disabled:opacity-50',
-                            mode === option.id
+                            mode === option.value
                                 ? acc.highlight
                                 : 'bg-white/5 ring-white/10 enabled:hover:bg-white/10',
                         )}

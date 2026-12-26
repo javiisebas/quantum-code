@@ -126,3 +126,34 @@ export const rosterFromInputs = (inputs: Record<number, RosterEntry>): LivePlaye
         .map(([seat, entry]) => ({ seat: Number(seat), name: (entry?.name ?? '').trim() }))
         .filter((player) => Number.isInteger(player.seat) && player.name.length > 0)
         .sort((a, b) => a.seat - b.seat);
+
+/**
+ * The roster without the players the host has taken out. The server keeps every name for as long as
+ * the room lives, so taking somebody out is the host's own note. It holds for that seat AND name:
+ * whoever signs up again under another name is back in.
+ */
+export const splitRoster = (
+    roster: readonly LivePlayer[],
+    removed: readonly LivePlayer[],
+    ownSeat: number | null,
+): { players: LivePlayer[]; removed: LivePlayer[] } => {
+    const isOut = ({ seat, name }: LivePlayer) =>
+        seat !== ownSeat && removed.some((out) => out.seat === seat && out.name === name);
+    return {
+        players: roster.filter((player) => !isOut(player)),
+        removed: roster.filter(isOut),
+    };
+};
+
+/** Who was taken out of a room, as the host's device keeps it. */
+export interface RemovedPlayers {
+    code: number;
+    players: LivePlayer[];
+}
+
+/** The players taken out of room `code`; a note about another room says nothing about this one. */
+export const readRemovedPlayers = (raw: unknown, code: number): LivePlayer[] => {
+    if (typeof raw !== 'object' || raw === null) return [];
+    const { code: noted, players } = raw as { code?: unknown; players?: unknown };
+    return noted === code && Array.isArray(players) ? players.filter(isLivePlayer) : [];
+};

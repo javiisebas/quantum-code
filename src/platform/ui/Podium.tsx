@@ -6,6 +6,7 @@ import { ConfettiBurst } from '@/platform/ui/Confetti';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { Surface } from '@/platform/ui/Surface';
 import { ClassnameHelper } from '@/platform/util/classnames';
+import { listNames } from '@/platform/util/names';
 import { motion } from 'framer-motion';
 import { ReactNode } from 'react';
 
@@ -75,10 +76,6 @@ const placeOf = (entries: PodiumEntry[], index: number): number =>
 const medalFor = (entry: PodiumEntry, place: number): string | undefined =>
     entry.score === 0 ? undefined : MEDALS[place];
 
-/** "Ana", "Ana y Bea", "Ana, Bea y Leo". */
-const joinNames = (names: string[]): string =>
-    names.length < 2 ? (names[0] ?? '—') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`;
-
 /**
  * The cascade. The champion's row lands right after the hero, then the rest fall in — capped, so
  * a full room of 12 still finishes in about a second instead of turning the reveal into a wait.
@@ -138,7 +135,7 @@ export function Podium({
                         accent.text,
                     )}
                 >
-                    {title ?? joinNames(champions.map((entry) => entry.name))}
+                    {title ?? (listNames(champions.map((entry) => entry.name)) || '—')}
                 </h1>
                 {/* The score as a badge, not a footnote: what the champion actually did to win. */}
                 {caption && <Chip className="mt-2">{caption}</Chip>}

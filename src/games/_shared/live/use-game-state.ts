@@ -1,7 +1,7 @@
 'use client';
 
 import { useLiveState } from '@/platform/room/use-live-room';
-import { createContext, useContext, useEffect } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 import { isLobbyState, LobbyState } from './live-session';
 
 /** Signs this phone up in the roster again. Provided by `<LivePlayerShell>`. */
@@ -15,9 +15,13 @@ export function useGameState<S>({ game, code }: { game: string; code: number | n
     const state = useLiveState<S | LobbyState>({ game, code });
     const rejoin = useContext(RejoinContext);
     const inLobby = isLobbyState(state);
-    // The lobby may belong to a room re-created since this phone signed up.
+    const isGone = state === null;
+    const wasThere = useRef(false);
+    // The lobby may belong to a room re-created since this phone signed up, and a state that
+    // disappears to one that was closed without this phone hearing it. Signing up again tells.
     useEffect(() => {
-        if (inLobby) rejoin?.();
-    }, [inLobby, rejoin]);
+        if (inLobby || (isGone && wasThere.current)) rejoin?.();
+        wasThere.current = !isGone;
+    }, [inLobby, isGone, rejoin]);
     return state === null || isLobbyState(state) ? null : state;
 }

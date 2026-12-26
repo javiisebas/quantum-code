@@ -11,6 +11,7 @@ import { ErrorBoundary } from '@/platform/ui/ErrorBoundary';
 import { HowToPlayButton } from '@/platform/ui/HowToPlay';
 import { JoinScreen } from '@/platform/ui/JoinScreen';
 import { Loading } from '@/platform/ui/Loading';
+import { RoomError } from '@/platform/ui/RoomError';
 import { Screen, ScreenBody } from '@/platform/ui/Screen';
 import { Surface } from '@/platform/ui/Surface';
 import { TextInput } from '@/platform/ui/TextInput';
@@ -53,7 +54,7 @@ interface LivePlayerShellProps {
 
 export function LivePlayerShell({ game, code, children }: LivePlayerShellProps) {
     const manifest = getManifest(game);
-    const { status, closed, seat, seatToken, releaseSeat } = usePlayerRoom({ game, code });
+    const { status, seat, seatToken, releaseSeat, retry } = usePlayerRoom({ game, code });
 
     const [name, setName] = useState('');
     const [nameLoaded, setNameLoaded] = useState(false);
@@ -114,9 +115,36 @@ export function LivePlayerShell({ game, code, children }: LivePlayerShellProps) 
         return <Loading label="Entrando en la partida…" />;
     }
 
-    // Unknown/expired code (or no seat yet) → back to the one join screen, told why.
-    if (status === 'empty' || seat === null || seatToken === null || !manifest) {
-        return <JoinScreen initialError={closed ? 'closed' : 'unknown'} />;
+    if (status === 'offline') {
+        return (
+            <RoomError
+                emoji="📡"
+                title="Sin conexión"
+                message="No conseguimos entrar en la sala. Tu sitio te espera: en cuanto vuelva la conexión, entras solo."
+                onRetry={retry}
+            />
+        );
+    }
+
+    if (status === 'full') {
+        return (
+            <RoomError
+                emoji="🈵"
+                title="La sala está llena"
+                message="Por ella ha pasado ya demasiada gente. Pídele al anfitrión que abra una sala nueva."
+                onRetry={retry}
+            />
+        );
+    }
+
+    // Unknown/expired code → back to the one join screen, told why.
+    if (status !== 'ready' || seat === null || seatToken === null || !manifest) {
+        return (
+            <JoinScreen
+                initialError={status === 'closed' ? 'closed' : 'unknown'}
+                here={{ path: `/join/${game}?code=${code}`, retry }}
+            />
+        );
     }
 
     if (name.length === 0) {

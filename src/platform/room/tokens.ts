@@ -25,6 +25,12 @@ export const HOST_TOKEN_HEADER = 'x-host-token';
 /** Header a phone presents to prove it owns the seat it is acting as. */
 export const SEAT_TOKEN_HEADER = 'x-seat-token';
 
+/**
+ * Seats a room can hand out, counting those of phones that lost theirs and took another. Far
+ * above any game's table: what it stops is a code being used to write without end.
+ */
+export const MAX_SEAT = 99;
+
 /** A freshly claimed seat plus the secret token that proves ownership of it. */
 export interface SeatClaim {
     seat: number;

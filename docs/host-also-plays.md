@@ -1,13 +1,12 @@
 # El anfitrión también quiere jugar (4 móviles, ninguna tele)
 
-> Estado: **parcialmente implementado**. Hecho: el punto 1 (`manifest.needsSharedScreen` + etiqueta
-> en el catálogo), el grupo 3 («Yo también juego» en Spyfall, Impostor, Hombres Lobo y El Camaleón) y
-> **Sintonía**: la aguja vive en los móviles, el motor es un hook sin vista
-> (`use-sintonia-engine.ts`) y el anfitrión puede jugar (`<LiveLobby hostCanPlay>`). Pendiente: el
-> grupo 1 (La Bomba y Chispas), que ya puede copiar ese patrón. Código Secreto se queda en «Necesita
-> pantalla».
+> Estado: **hecho**. Diez de los once juegos se juegan solo con móviles: en la sala, el anfitrión pulsa
+> «Yo juego» y su dispositivo pasa a ser también su mando (`<LiveLobby hostCanPlay>`, con el motor en un
+> hook sin vista, `use-<juego>-engine.ts`). La excepción es Código Secreto, que necesita el tablero a la
+> vista de todos (`manifest.needsSharedScreen`), y el catálogo lo dice. Lo que sigue es el análisis del
+> que salió, escrito cuando había ocho juegos y ninguno dejaba jugar al anfitrión.
 
-## El escenario que hoy no existe
+## El escenario que no existía
 
 La app asume dos clases de dispositivo: **una pantalla compartida** (la tele/portátil que hace de
 anfitrión) y **N móviles**. Pero el caso normal en un bar o en un sofá es: _cuatro personas, cuatro
@@ -48,7 +47,7 @@ Tras repartir, la pantalla del anfitrión solo enseña el QR y «Nueva ronda». 
 **Solución (la más fácil y la de más valor):** el anfitrión reclama asiento y su dispositivo muestra
 **su propia carta**; «Nueva ronda» y «Compartir» se van a la `TopBar`. No hace falta backend nuevo.
 
-## Lo que hay que construir
+## Lo que había que construir
 
 1. **`manifest.needsSharedScreen: boolean`** — y el catálogo lo dice antes de que elijas
    («Solo móviles» / «Necesita una pantalla aparte»). Que la app te deje empezar una partida que no

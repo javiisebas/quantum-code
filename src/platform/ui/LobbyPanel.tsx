@@ -1,11 +1,76 @@
 'use client';
 
+import { IconButton } from '@/platform/ui/Button';
 import { Chip } from '@/platform/ui/Chip';
 import { Eyebrow } from '@/platform/ui/Eyebrow';
 import { PlayerAvatar } from '@/platform/ui/PlayerAvatar';
 import { Surface } from '@/platform/ui/Surface';
 import { ClassnameHelper } from '@/platform/util/classnames';
 import { ReactNode } from 'react';
+import { BiUndo, BiX } from 'react-icons/bi';
+
+/** Somebody in the room. */
+export interface LobbyPlayer {
+    seat: number;
+    name: string;
+}
+
+/**
+ * One name and what can be done with it. The key keeps its full 44px, but the name only gives way
+ * to the glyph in the middle of it: in a phone's two columns there is no room for both.
+ */
+function PlayerRow({
+    name,
+    position,
+    avatarClass,
+    isOut = false,
+    action,
+}: {
+    name: string;
+    position?: number;
+    avatarClass?: string;
+    isOut?: boolean;
+    action?: { label: string; icon: ReactNode; onPress: () => void };
+}) {
+    return (
+        <Surface
+            tone="inset"
+            radius="xl"
+            className={ClassnameHelper.join(
+                'relative flex min-h-11 items-center gap-2.5 p-2.5 text-left short:p-2 lg:gap-3 tv:p-3.5',
+                action && '!pr-9',
+            )}
+        >
+            {/* The seat number is how a player says "me" out loud once the round starts, so the
+                lobby is where they learn it. It leads the row rather than floating at the far end
+                of it, where a wide TV row left it stranded across a gap of nothing. */}
+            <span className="hidden w-4 shrink-0 text-center font-mono text-xs tabular-nums text-gray-500 lg:block">
+                {position}
+            </span>
+            <PlayerAvatar name={name} className={avatarClass} />
+            <span
+                className={ClassnameHelper.join(
+                    'min-w-0 flex-1 truncate font-semibold tv:text-lg',
+                    isOut ? 'text-gray-400 line-through' : 'text-white',
+                )}
+            >
+                {name}
+            </span>
+            {action && (
+                <span className="absolute inset-y-0 right-0 flex items-center">
+                    <IconButton
+                        surface="bar"
+                        size="md"
+                        aria-label={action.label}
+                        onPress={action.onPress}
+                    >
+                        {action.icon}
+                    </IconButton>
+                </span>
+            )}
+        </Surface>
+    );
+}
 
 /**
  * The right half of every lobby: who is here, and the one action that starts the game.
@@ -22,7 +87,11 @@ import { ReactNode } from 'react';
  *    scrolls inside itself, so a full room of 16 can never push the CTA off the screen.
  */
 export function LobbyPanel({
-    names,
+    players,
+    ownSeat,
+    onRemove,
+    removed,
+    onRestore,
     min,
     max,
     accentChip,
@@ -32,7 +101,13 @@ export function LobbyPanel({
     caption,
 }: {
     /** Players currently in the room, in join order. */
-    names: string[];
+    players: LobbyPlayer[];
+    /** The seat of this very device, which cannot be taken out from the list. */
+    ownSeat?: number;
+    onRemove: (player: LobbyPlayer) => void;
+    /** Players the host has taken out, who can be brought back. */
+    removed: LobbyPlayer[];
+    onRestore: (player: LobbyPlayer) => void;
     min: number;
     max: number;
     /** The game's accent chip classes, so the roster carries its colour. */
@@ -50,8 +125,8 @@ export function LobbyPanel({
     /** One line under the label saying what they're here for. */
     caption?: string;
 }) {
-    const missing = Math.max(0, min - names.length);
-    const full = names.length >= max;
+    const missing = Math.max(0, min - players.length);
+    const full = players.length >= max;
 
     return (
         <Surface className="flex h-full max-h-full flex-col gap-4 p-5 sm:p-6 short:gap-3 short:p-4">
@@ -60,14 +135,14 @@ export function LobbyPanel({
                     <Eyebrow as="h2">{label}</Eyebrow>
                     <p className="truncate text-xs text-gray-500">
                         {caption ??
-                            (names.length === 0
+                            (players.length === 0
                                 ? 'Aparecen aquí al entrar'
                                 : 'Ya están dentro de la sala')}
                     </p>
                 </div>
-                <Chip className={names.length >= min ? accentChip : undefined}>
+                <Chip className={players.length >= min ? accentChip : undefined}>
                     <span className="font-mono tabular-nums">
-                        {names.length} / {max}
+                        {players.length} / {max}
                     </span>
                 </Chip>
             </div>
@@ -86,29 +161,26 @@ export function LobbyPanel({
             <ul
                 className={ClassnameHelper.join(
                     'grid min-h-0 flex-1 auto-rows-min grid-cols-2 gap-2 overflow-y-auto [align-content:safe_center]',
-                    names.length <= 6 && 'lg:grid-cols-1',
+                    players.length + removed.length <= 6 && 'lg:grid-cols-1',
                 )}
                 aria-live="polite"
             >
-                {names.map((name, index) => (
-                    <li key={`${name}-${index}`}>
-                        <Surface
-                            tone="inset"
-                            radius="xl"
-                            className="flex items-center gap-2.5 p-2.5 text-left short:p-2 lg:gap-3 tv:p-3.5"
-                        >
-                            {/* The seat number is how a player says "me" out loud once the round
-                                starts, so the lobby is where they learn it. It leads the row rather
-                                than floating at the far end of it, where a wide TV row left it
-                                stranded across a gap of nothing. */}
-                            <span className="hidden w-4 shrink-0 text-center font-mono text-xs tabular-nums text-gray-500 lg:block">
-                                {index + 1}
-                            </span>
-                            <PlayerAvatar name={name} className={accentChip} />
-                            <span className="min-w-0 flex-1 truncate font-semibold text-white tv:text-lg">
-                                {name}
-                            </span>
-                        </Surface>
+                {players.map((player, index) => (
+                    <li key={player.seat}>
+                        <PlayerRow
+                            name={player.name}
+                            position={index + 1}
+                            avatarClass={accentChip}
+                            action={
+                                player.seat === ownSeat
+                                    ? undefined
+                                    : {
+                                          label: `Quitar a ${player.name}`,
+                                          icon: <BiX size={18} />,
+                                          onPress: () => onRemove(player),
+                                      }
+                            }
+                        />
                     </li>
                 ))}
 
@@ -119,11 +191,25 @@ export function LobbyPanel({
                             className="flex items-center gap-2.5 rounded-xl border border-dashed border-white/15 p-2.5 short:p-2 lg:gap-3 tv:p-3.5"
                         >
                             <span className="hidden w-4 shrink-0 text-center font-mono text-xs text-gray-600 lg:block">
-                                {names.length + index + 1}
+                                {players.length + index + 1}
                             </span>
                             <span className="size-8 shrink-0 rounded-full bg-white/5 short:size-7" />
                             <span className="h-2.5 w-full max-w-24 rounded-full bg-white/5" />
                         </div>
+                    </li>
+                ))}
+
+                {removed.map((player) => (
+                    <li key={player.seat}>
+                        <PlayerRow
+                            name={player.name}
+                            isOut
+                            action={{
+                                label: `Volver a contar con ${player.name}`,
+                                icon: <BiUndo size={18} />,
+                                onPress: () => onRestore(player),
+                            }}
+                        />
                     </li>
                 ))}
             </ul>

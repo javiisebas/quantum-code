@@ -41,6 +41,14 @@ export class RoomAuthError extends RoomRejectedError {
     }
 }
 
+/** The room has handed out every seat it can. */
+export class RoomFullError extends RoomRejectedError {
+    constructor() {
+        super('Room is full');
+        this.name = 'RoomFullError';
+    }
+}
+
 const isAuthFailure = (status: number): boolean => status === 401 || status === 403;
 
 /** 408 and 429 ask for another try later; every other 4xx is a final answer. */

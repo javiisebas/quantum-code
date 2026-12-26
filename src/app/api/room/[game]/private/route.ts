@@ -2,7 +2,7 @@ import { getServerGame } from '@/games/registry.server';
 import { parseCode } from '@/platform/room';
 import { putPrivate, readPrivate } from '@/platform/room/live-store';
 import { verifyHost, verifySeat } from '@/platform/room/room-store';
-import { HOST_TOKEN_HEADER, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
+import { HOST_TOKEN_HEADER, MAX_SEAT, SEAT_TOKEN_HEADER } from '@/platform/room/tokens';
 import { NextResponse } from 'next/server';
 
 /**
@@ -20,7 +20,6 @@ import { NextResponse } from 'next/server';
 
 type RouteContext = { params: Promise<{ game: string }> };
 
-const MAX_SEAT = 24; // matches the room-store seat ceiling.
 const MAX_ROUND = 1_000_000; // rounds are `epoch * 1000 + step`; the bound only stops junk.
 const MAX_VALUE_BYTES = 16 * 1024; // a single secret slice — small.
 
@@ -113,8 +112,6 @@ export async function GET(request: Request, { params }: RouteContext) {
     const token = request.headers.get(SEAT_TOKEN_HEADER);
 
     try {
-        // A genuine auth FAILURE (verifySeat → false) is a real 401; only a transient store
-        // error (a throw below) falls back to the resilient `{ value: null }`, like input GET.
         if (!token || !(await verifySeat(mod.namespace, code, seat, token))) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
         }
@@ -122,6 +119,6 @@ export async function GET(request: Request, { params }: RouteContext) {
         return NextResponse.json({ value });
     } catch (error: unknown) {
         console.error(`Failed to read ${game} private state:`, error);
-        return NextResponse.json({ value: null });
+        return NextResponse.json({ error: 'Failed to read private state' }, { status: 500 });
     }
 }

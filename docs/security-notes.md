@@ -18,6 +18,11 @@ Es un modelo de **capacidades**, no de sesiones:
   servidor rechaza cualquier otra cosa. Los secretos van por `/private`, uno por asiento: los escribe
   el anfitrión y los lee solo el `seatToken` de ese asiento.
 
+- `/signals` no pide token, a propósito: solo dice **qué** cambió, nunca el valor ni de qué asiento, y el
+  dato se pide por las rutas de siempre. Tiene tope de oyentes por sala y por proceso.
+- `/event` (avisos al webhook) exige el `hostToken` y solo admite números en `meta`.
+- Una sala reparte como mucho `MAX_SEAT` asientos; a partir de ahí, `/seat` responde 409.
+
 Conocer el código de sala te permite **unirte**. No te permite nada más.
 
 ## Cerrado (con tests en `src/app/api/room/[game]/route.test.ts`)

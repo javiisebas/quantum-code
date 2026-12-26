@@ -30,6 +30,7 @@ import {
 import { acc, NEEDLE, NEEDLE_OTHER, TEAM_LOOK } from './look';
 import { SINTONIA_ID, sintoniaManifest } from './manifest';
 import { Answers, ClueLine, leaders, Reveal, Score, TurnLabel } from './parts';
+import { recallNeedle, rememberNeedle } from './remembered';
 
 /** Sintonía phone: join + name, then this player's live view of the turn. */
 export function SintoniaPlayer({ code }: { code: number | null }) {
@@ -273,9 +274,16 @@ function GuesserPhone({
     state: SintoniaState;
     onSend: (value: PhoneInput) => void;
 }) {
-    const [dial, setDial] = useState(50);
-    const [locked, setLocked] = useState(false);
-    const [vote, setVote] = useState<Side | null>(null);
+    const [remembered] = useState(() => recallNeedle(seat, state.nonce));
+    const [dial, setDial] = useState(remembered?.dial ?? 50);
+    // What was touched here wins; until then, what the host has. A needle this phone had released
+    // stays released: the host may still be showing the lock from before.
+    const [lockedHere, setLockedHere] = useState<boolean | null>(
+        remembered?.locked === false ? false : null,
+    );
+    const locked = lockedHere ?? state.ready.includes(seat);
+    const [voteHere, setVoteHere] = useState<Side | null>(null);
+    const vote = voteHere ?? state.votes[seat] ?? null;
     const timeUp = useTimeUp(state.guessEndsAt);
 
     const isTeams = state.mode === 'teams';
@@ -309,7 +317,7 @@ function GuesserPhone({
         const voters = teamMembers(state, rivals);
         const tied = state.ready.length === voters.length && count('left') === count('right');
         const cast = (side: Side) => {
-            setVote(side);
+            setVoteHere(side);
             feedback('lock');
             onSend({ nonce: state.nonce, side });
         };
@@ -385,15 +393,19 @@ function GuesserPhone({
         );
     }
 
-    const move = (value: number) => {
-        if (value === dial) return;
+    const aim = (value: number, lock: boolean) => {
+        const guess = { nonce: state.nonce, dial: value, locked: lock };
         setDial(value);
-        onSend({ nonce: state.nonce, dial: value, locked: false });
+        setLockedHere(lock);
+        rememberNeedle(seat, guess);
+        onSend(guess);
+    };
+    const move = (value: number) => {
+        if (value !== dial) aim(value, false);
     };
     const toggle = () => {
-        setLocked(!locked);
         feedback(locked ? 'tap' : 'lock');
-        onSend({ nonce: state.nonce, dial, locked: !locked });
+        aim(dial, !locked);
     };
     // With one guesser the team's needle IS this one; a ghost of it would only lag behind.
     const showTeam = state.teamDial !== null && guessersOf(state).length > 1;

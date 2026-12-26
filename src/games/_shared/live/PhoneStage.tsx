@@ -96,8 +96,7 @@ export function LateJoinCard({ name }: { name: string }) {
             <Surface as="section" className="w-full p-8">
                 <p className="text-lg font-semibold text-white">Hola, {name} 👋</p>
                 <p className="mt-2 text-sm text-gray-400">
-                    La partida ya ha empezado. Entras en la próxima, o antes si el anfitrión vuelve
-                    a la sala.
+                    La partida ya ha empezado. Entras cuando el anfitrión vuelva a la sala.
                 </p>
             </Surface>
         </PhoneStage>
