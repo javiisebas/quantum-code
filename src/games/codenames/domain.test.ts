@@ -372,7 +372,8 @@ describe('content', () => {
 
     it('repeats no word and fits every one on a card', () => {
         expect(words.length).toBeGreaterThanOrEqual(700);
-        expect(new Set(words.map(plain)).size).toBe(words.length);
+        const singular = (word: string) => plain(word).replace(/s$/, '');
+        expect(new Set(words.map(singular)).size).toBe(words.length);
         for (const word of words) expect(parseWord(word)).toBe(word);
     });
 

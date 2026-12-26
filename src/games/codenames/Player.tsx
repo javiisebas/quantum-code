@@ -225,7 +225,7 @@ function SpyPhone({
                         problem ? 'text-amber-300' : 'text-white',
                     )}
                 >
-                    {problem ?? 'Te toca: una palabra que una varias de las vuestras.'}
+                    {problem ?? 'Te toca: une varias con una palabra.'}
                 </p>
             ) : (
                 <TurnLine state={state}>

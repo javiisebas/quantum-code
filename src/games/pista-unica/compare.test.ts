@@ -37,7 +37,8 @@ const DIFFERENT = pairs(`
     pila/pilar jamón/jarrón cabeza/cerveza cama/camión melón/melena playa/plaza
     sartén/sastre bota/botón montaña/montar luna/lunar bola/bolso tele/telón fuego/juego
     mesa/misa sangre/sangría regla/regalo dedo/dado ventana/ventaja boda/bodega bar/barco
-    parque/barca sal/salsa
+    parque/barca sal/salsa tormenta/tormento manta/manto cinta/cinto campo/campana
+    viento/ventana piel/pelota tierra/terror carro/carrera cantos/cantera partido/partida
 `);
 
 describe('normalize', () => {
@@ -81,6 +82,10 @@ describe('likenessToWord', () => {
         ['portero', 'Puerta', 'near'],
         ['submarino', 'Mar', null],
         ['arena', 'Playa', null],
+        ['tesoro', 'Oro', null],
+        ['saltos', 'Sal', null],
+        ['trabajo', 'Ajo', null],
+        ['novela', 'Vela', null],
         ['de', 'Luna de miel', null],
     ])('«%s» for «%s»: %s', (clue, word, expected) => {
         expect(likenessToWord(clue, word)).toBe(expected);
@@ -106,6 +111,7 @@ describe('isRightAnswer', () => {
         ['banco', 'Barco'],
         ['portero', 'Puerta'],
         ['puerta', 'Puerto'],
+        ['tormento', 'Tormenta'],
         ['queso', 'Beso'],
         ['torre', 'Torre Eiffel'],
         ['agua', 'Paraguas'],

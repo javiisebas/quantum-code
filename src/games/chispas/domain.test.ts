@@ -176,6 +176,10 @@ describe('a round', () => {
         const shown = reducer(voting, { type: 'closeVote', ballots: { 3: [0] }, now: 0 });
         expect(shown.away).toEqual([4]);
         expect(toReveal(nextRound(shown), {}).away).toEqual([]);
+        const alone = (seat: number) =>
+            reducer(nextRound(shown), { type: 'closeWrite', answers: answersOf([seat]), now: 0 });
+        expect(alone(4).away).toEqual([]);
+        expect(alone(1).away).toEqual([4]);
     });
 
     it('changes a prompt without spending the round', () => {

@@ -4,6 +4,9 @@ import { sinDecirloManifest } from './manifest';
 
 export const acc = accentOf(sinDecirloManifest.accent);
 
+/** «¡Alto!» is the rivals' one action, in the colour of the forbidden words. */
+export const BUZZ_BUTTON = accentOf('rose').solidButton;
+
 export interface TeamLook {
     name: string;
     text: string;

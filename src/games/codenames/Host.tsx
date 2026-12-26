@@ -17,6 +17,7 @@ import { BackToLobbyAction } from '../_shared/live/host-session';
 import type { LiveSession } from '../_shared/live/live-session';
 import { LiveLobby } from '../_shared/live/LiveLobby';
 import { useCue } from '../_shared/live/use-cue';
+import { useTimeUp } from '../_shared/live/use-time-up';
 import { BoardCard } from './cards';
 import { codenamesContent } from './content';
 import { CodenamesState, Team, UndoKind } from './domain';
@@ -178,6 +179,7 @@ function TeamPanel({ state, team }: { state: CodenamesState; team: Team }) {
 function Headline({ state }: { state: CodenamesState }) {
     const look = TEAM_LOOK[state.active];
     const { clue, winner } = state;
+    const timeUp = useTimeUp(state.endsAt);
     const big =
         'max-w-full text-balance break-words text-2xl font-extrabold leading-tight text-white sm:text-4xl short:text-2xl tv:text-6xl';
     const small = 'text-balance text-xs text-gray-300 sm:text-sm tv:text-xl';
@@ -229,7 +231,7 @@ function Headline({ state }: { state: CodenamesState }) {
                     : `${nameOf(state, state.spies[state.active])} piensa la pista`}
             </p>
             <p role="status" className={small}>
-                {[lastLine(state), clue && guessesLabel(state.guessesLeft)]
+                {[timeUp && '¡Tiempo!', lastLine(state), clue && guessesLabel(state.guessesLeft)]
                     .filter(Boolean)
                     .join(' ')}
             </p>

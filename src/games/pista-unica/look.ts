@@ -15,6 +15,13 @@ export const OUTCOME_LOOK: Record<Outcome, { icon: string; spoken: string; title
     blank: { icon: '💥', spoken: 'todas las pistas anuladas', title: 'Os habéis anulado todos' },
 };
 
+export const cancelledLabel = (count: number): string =>
+    count === 0
+        ? 'Ninguna repetida'
+        : count === 1
+          ? 'Una pista anulada'
+          : `${count} pistas anuladas`;
+
 const TIPS = [
     'Mira al techo con cara de interesante.',
     'Prohibido leer labios. Y teclados.',

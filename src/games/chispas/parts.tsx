@@ -17,7 +17,7 @@ import { usePassed } from './use-passed';
 
 /** Pieces both halves of Chispas, the shared board and every phone, draw the same way. */
 
-export const nameOf = (state: ChispasState, seat: number): string =>
+const nameOf = (state: ChispasState, seat: number): string =>
     state.players.find((player) => player.seat === seat)?.name ?? '';
 
 export const isDouble = (state: ChispasState): boolean => state.round === state.totalRounds;
@@ -293,15 +293,7 @@ export function RevealStage({ state, me }: { state: ChispasState; me?: number })
     );
 }
 
-export function Message({
-    emoji,
-    title,
-    children,
-}: {
-    emoji: string;
-    title: string;
-    children: string;
-}) {
+function Message({ emoji, title, children }: { emoji: string; title: string; children: string }) {
     return (
         <div className="flex flex-col items-center gap-3 text-center tv:gap-6">
             <span aria-hidden="true" className="text-6xl tv:text-8xl short:text-5xl">

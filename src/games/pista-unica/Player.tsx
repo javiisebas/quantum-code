@@ -24,7 +24,7 @@ import {
     type PhoneInput,
     type PistaState,
 } from './domain';
-import { acc, nameOf, tipFor } from './look';
+import { acc, cancelledLabel, nameOf, tipFor } from './look';
 import { PISTA_UNICA_ID, pistaUnicaManifest } from './manifest';
 import { ClueCards, Final, LastCard, Progress, Result } from './parts';
 
@@ -200,11 +200,7 @@ function GuesserPhone({ state, send }: { state: PistaState; send: Send }) {
     return (
         <>
             <div>
-                <Eyebrow className={acc.text}>
-                    {state.cancelledCount === 0
-                        ? 'Ninguna repetida'
-                        : `Anuladas: ${state.cancelledCount}`}
-                </Eyebrow>
+                <Eyebrow className={acc.text}>{cancelledLabel(state.cancelledCount)}</Eyebrow>
                 <h2 className="mt-1 text-2xl font-extrabold text-white">¿Qué palabra es?</h2>
             </div>
             <ClueCards clues={state.clues} players={players} />
@@ -381,7 +377,8 @@ function WriteClues({ seat, state, secret, send }: GiverProps) {
             totalMs={state.clueSeconds * 1_000}
             onDone={() => {
                 // Better half an idea than none: whatever is written when time runs out counts.
-                if (!isDone && usable.length > 0) give(usable);
+                // Of two alike, one: the pair would cancel itself.
+                if (!isDone && usable.length > 0) give(twins ? usable.slice(0, 1) : usable);
             }}
         />
     );
@@ -490,7 +487,11 @@ function CompareClues({ seat, state, secret, send }: GiverProps) {
     const [mine, setMine] = useState<number[] | null>(null);
     const flips = mine ?? secret.flips;
     const isDone = state.ready.includes(seat);
-    const cancelled = secret.clues.filter((clue) => !clue.kept).length;
+    const cards = secret.clues.map((clue) => ({
+        ...clue,
+        lives: clue.votes >= state.majority ? !clue.kept : clue.kept,
+    }));
+    const cancelled = cards.filter(({ lives }) => !lives).length;
 
     const toggle = (id: number) => {
         const next = flips.includes(id) ? flips.filter((other) => other !== id) : [...flips, id];
@@ -509,20 +510,14 @@ function CompareClues({ seat, state, secret, send }: GiverProps) {
                     <Countdown endsAt={state.endsAt} totalMs={COMPARE_SECONDS * 1_000} />
                 </div>
                 <h2 className="mt-1 text-balance text-2xl font-extrabold text-white short:text-xl">
-                    {cancelled === 0
-                        ? 'Ninguna repetida'
-                        : cancelled === 1
-                          ? 'Una pista anulada'
-                          : `${cancelled} pistas anuladas`}
+                    {cancelledLabel(cancelled)}
                 </h2>
                 <p className="mt-1 text-balance text-sm text-gray-400">
                     ¿Alguna está mal? Tócala para cambiarla. Decide la mayoría ({state.majority}).
                 </p>
             </div>
             <ul className="grid w-full grid-cols-2 gap-2">
-                {secret.clues.map(({ id, text, flaw, kept, votes }) => {
-                    const overruled = votes >= state.majority;
-                    const lives = kept !== overruled;
+                {cards.map(({ id, text, flaw, kept, votes, lives }) => {
                     return (
                         <li key={id}>
                             <button

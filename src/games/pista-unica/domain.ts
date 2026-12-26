@@ -545,8 +545,14 @@ const readEntry = (value: unknown): Entry | null => {
     const clues = readList(value.clues, readClue);
     const outcome = OUTCOMES.find((known) => known === value.outcome);
     if (!word || !clues || !outcome) return null;
-    const { guesser, guess } = value;
-    return { word, guesser, guess, outcome, forgiven: value.forgiven === true, clues };
+    return {
+        word,
+        guesser: value.guesser,
+        guess: value.guess,
+        outcome,
+        forgiven: value.forgiven === true,
+        clues,
+    };
 };
 
 const readRules = (value: unknown): Rules | null =>

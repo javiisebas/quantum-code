@@ -48,7 +48,7 @@ const deck = (lines: string): Card[] =>
  */
 const PACKS: Record<string, Card[]> = {
     clasicos: deck(`
-        Paraguas: lluvia, mojarse, abrir, varillas, agua
+        Paraguas: lluvia, mojarse, abrir, varillas, tormenta
         Siesta: dormir, comer, sofá, tarde, descansar
         Semáforo: rojo, verde, coche, cruzar, luz
         Ascensor: subir, bajar, piso, botón, escalera
@@ -58,7 +58,7 @@ const PACKS: Record<string, Card[]> = {
         Fantasma: sábana, muerto, miedo, castillo, invisible
         Astronauta: espacio, Luna, cohete, traje, planeta
         Bombero: fuego, manguera, camión, apagar, escalera
-        Cumpleaños: tarta, velas, años, regalo, fiesta
+        Cumpleaños: tarta, velas, soplar, regalo, fiesta
         Navidad: diciembre, Papá Noel, regalos, árbol, familia
         Reyes Magos: Melchor, camellos, regalos, Oriente, enero
         Lotería: números, premio, Navidad, suerte, décimo
@@ -87,7 +87,7 @@ const PACKS: Record<string, Card[]> = {
         Secreto: contar, callar, saber, nadie, guardar
         Mentira: verdad, Pinocho, engañar, nariz, decir
         Chiste: gracia, reír, contar, broma, humor
-        Abrazo: brazos, apretar, cariño, querer, cuerpo
+        Abrazo: fuerte, apretar, cariño, querer, cuerpo
         Beso: labios, boca, amor, mejilla, pareja
         Pesadilla: sueño, dormir, miedo, despertar, mala
         Superstición: gato negro, suerte, martes, creer, escalera
@@ -113,7 +113,7 @@ const PACKS: Record<string, Card[]> = {
         Detective: Sherlock, lupa, crimen, investigar, pistas
         Ladrón: robar, policía, banco, máscara, cárcel
         Náufrago: isla, barco, mar, solo, Tom Hanks
-        Paracaídas: saltar, avión, caer, abrir, cielo
+        Paracaídas: saltar, avión, altura, abrir, cielo
         Globo: aire, explotar, inflar, helio, fiesta
         Confeti: papel, fiesta, colores, tirar, trocitos
         Karaoke: cantar, micrófono, canción, letra, pantalla
@@ -140,7 +140,7 @@ const PACKS: Record<string, Card[]> = {
         Helado: frío, cucurucho, verano, bola, tarrina
         Chicle: masticar, pompa, menta, pegar, boca
         Palomitas: cine, maíz, microondas, saltar, sal
-        Aceituna: olivo, hueso, aceite, aperitivo, verde
+        Aceituna: olivo, hueso, anchoa, aperitivo, verde
         Ajo: vampiro, aliento, cabeza, diente, cebolla
         Cebolla: llorar, cortar, capas, ajo, tortilla
         Aguacate: guacamole, verde, tostada, hueso, México
@@ -162,7 +162,7 @@ const PACKS: Record<string, Card[]> = {
         Pulpo: Galicia, tentáculos, ocho, patas, pimentón
         Gamba: marisco, cabeza, pelar, plancha, mar
         Caracol: concha, lento, baba, casa, lluvia
-        Café: despertar, taza, leche, cafeína, mañana
+        Café: despertar, taza, leche, cortado, mañana
         Horchata: Valencia, chufa, fartón, blanca, verano
         Sangría: vino, fruta, turistas, jarra, verano
         Cerveza: caña, bar, beber, rubia, espuma
@@ -171,7 +171,7 @@ const PACKS: Record<string, Card[]> = {
         Buffet: hotel, plato, libre, repetir, comer
         Tupper: madre, comida, plástico, nevera, tapa
         Dieta: adelgazar, comer, peso, enero, lunes
-        Sobremesa: comer, mesa, café, hablar, después
+        Sobremesa: comer, copa, café, hablar, después
         Magdalena: desayuno, bizcocho, horno, molde, mojar
         Tostada: pan, desayuno, mantequilla, aceite, quemar
     `),
@@ -213,7 +213,7 @@ const PACKS: Record<string, Card[]> = {
         Cenicero: tabaco, colilla, fumar, apagar, mesa
         Percha: ropa, armario, colgar, gancho, camisa
         Calcetín: pie, zapato, pareja, perder, tomate
-        Zapatillas: pies, casa, deporte, correr, zapatos
+        Zapatillas: pies, casa, deporte, correr, cordones
         Pijama: dormir, noche, cama, ropa, rayas
         Bufanda: cuello, frío, invierno, lana, fútbol
         Corbata: cuello, nudo, traje, camisa, boda
@@ -249,12 +249,12 @@ const PACKS: Record<string, Card[]> = {
         Maleta: viaje, ropa, ruedas, hacer, avión
         Pasaporte: viajar, país, frontera, foto, DNI
         Crucero: barco, vacaciones, mar, camarote, puerto
-        Camping: tienda, dormir, campo, saco, caravana
+        Camping: tienda, dormir, montaña, saco, caravana
         Autobús: conductor, parada, transporte, ciudad, asientos
         Metro: tren, subterráneo, estación, línea, ciudad
         Bicicleta: pedales, ruedas, manillar, montar, Tour
-        Helicóptero: volar, hélice, aspas, avión, rescate
-        Submarino: agua, barco, amarillo, periscopio, mar
+        Helicóptero: volar, piloto, aspas, avión, rescate
+        Submarino: agua, barco, amarillo, periscopio, hundirse
         Autostop: dedo, coche, carretera, recoger, gratis
         Gasolinera: coche, llenar, combustible, diésel, depósito
         Peaje: autopista, pagar, coche, barrera, ticket
@@ -265,7 +265,7 @@ const PACKS: Record<string, Card[]> = {
         Canguro: saltar, Australia, bolsa, boxeo, niños
         Camaleón: color, cambiar, lengua, ojos, reptil
         Pavo real: plumas, cola, abanico, colores, ave
-        Gallina: huevo, gallo, granja, cobarde, caldo
+        Gallina: huevo, plumas, granja, cobarde, caldo
         Vaca: leche, muu, manchas, granja, ternera
         Mosquito: picar, sangre, verano, zumbido, noche
         Cucaracha: insecto, asco, pisar, cocina, negra
@@ -308,15 +308,15 @@ const PACKS: Record<string, Card[]> = {
         La Gioconda: Da Vinci, sonrisa, Louvre, cuadro, Mona Lisa
         Las meninas: Velázquez, Prado, cuadro, infanta, perro
         Guernica: Picasso, cuadro, guerra, bombardeo, toro
-        Eurovisión: canción, Europa, votos, festival, Suecia
+        Eurovisión: canción, países, votos, festival, Suecia
         Los Óscar: premio, cine, Hollywood, estatuilla, alfombra
-        Telediario: noticias, tele, presentador, tres, informar
+        Telediario: noticias, periodista, presentador, tres, informar
         Telenovela: serie, amor, siesta, Colombia, capítulos
         Concurso: premio, tele, preguntas, presentador, ganar
         Spoiler: contar, final, serie, película, destripar
         Netflix: series, plataforma, pagar, maratón, contraseña
         Podcast: escuchar, hablar, episodio, radio, auriculares
-        Selfi: foto, móvil, palo, uno mismo, cara
+        Selfi: foto, móvil, palo, posar, cara
         Influencer: Instagram, seguidores, famoso, publicidad, fotos
         Meme: internet, gracioso, foto, compartir, WhatsApp
         Emoji: cara, WhatsApp, amarillo, dibujo, mensaje
@@ -377,7 +377,7 @@ const PACKS: Record<string, Card[]> = {
         Pellas: clase, faltar, instituto, saltarse, escaparse
         Médico: enfermo, hospital, bata, receta, paciente
         Farmacia: medicinas, cruz, verde, receta, comprar
-        Cartero: cartas, buzón, moto, perro, Correos
+        Cartero: sobre, buzón, moto, perro, Correos
         Taxista: coche, conducir, cliente, ciudad, llevar
         Camarero: bar, bandeja, mesa, servir, propina
         Mago: conejo, chistera, truco, cartas, varita

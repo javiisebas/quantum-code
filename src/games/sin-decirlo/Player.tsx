@@ -33,7 +33,7 @@ import {
     TurnSecret,
     winnerOf,
 } from './domain';
-import { acc, OUTCOME_LOOK, signed, TEAM_LOOK } from './look';
+import { acc, BUZZ_BUTTON, OUTCOME_LOOK, signed, TEAM_LOOK } from './look';
 import { SIN_DECIRLO_ID, sinDecirloManifest } from './manifest';
 import { CardFace, Clock, Score, TurnLabel, TurnReview, TurnTally } from './parts';
 import { useClockCues, useCueOnIncrease } from './use-turn-cues';
@@ -291,7 +291,7 @@ function DescriberPlay({ state, secret, onSend }: ViewProps) {
                 <CardFace card={card} index={current} />
             ) : (
                 <p className="py-10 text-xl font-bold text-white">
-                    {secret ? '¡Os habéis quedado sin cartas!' : 'Buscando tus cartas…'}
+                    {secret ? 'Buscando más cartas…' : 'Buscando tus cartas…'}
                 </p>
             )}
             <div className="grid w-full grid-cols-[2fr_3fr] gap-3">
@@ -377,12 +377,13 @@ function RivalPlay({ state, secret, onSend }: ViewProps) {
                 <CardFace card={card} index={current} />
             ) : (
                 <p className="py-10 text-xl font-bold text-white">
-                    {secret ? '¡Se han quedado sin cartas!' : 'Buscando su carta…'}
+                    {secret ? 'Buscando más cartas…' : 'Buscando su carta…'}
                 </p>
             )}
             <Button
-                variant="danger"
+                variant="accent"
                 size="hero"
+                accentClass={BUZZ_BUTTON}
                 fullWidth
                 isDisabled={!card || timeUp || pressed}
                 onPress={buzz}

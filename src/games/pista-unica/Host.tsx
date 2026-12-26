@@ -8,9 +8,9 @@ import type { LiveSession } from '../_shared/live/live-session';
 import { LiveManifestProvider } from '../_shared/live/PhoneStage';
 import { useCue } from '../_shared/live/use-cue';
 import { pistaUnicaContent } from './content';
-import { COMPARE_SECONDS, type PistaState } from './domain';
+import { COMPARE_SECONDS, hitsOf, type PistaState } from './domain';
 import { HostControls } from './HostControls';
-import { acc, nameOf } from './look';
+import { acc, cancelledLabel, nameOf } from './look';
 import { PISTA_UNICA_ID, pistaUnicaManifest } from './manifest';
 import { ClueCards, Final, LastCard, Progress, Result, Track } from './parts';
 import { PistaPhoneView } from './Player';
@@ -30,7 +30,14 @@ function PistaGame({ session }: { session: LiveSession<string> }) {
     const engine = usePistaEngine(session);
     const { state } = engine;
 
-    if (hostSeat && state.players.some((player) => player.seat === hostSeat.seat)) {
+    const hostPlays = state.players.some((player) => player.seat === hostSeat?.seat);
+    useCue(
+        'success',
+        !hostPlays && state.phase === 'final' && hitsOf(state.track) > 0,
+        state.nonce,
+    );
+
+    if (hostSeat && hostPlays) {
         return (
             <LiveManifestProvider manifest={pistaUnicaManifest}>
                 <PistaPhoneView
@@ -130,10 +137,3 @@ const waitingTitle = ({ phase, players, picker }: PistaState): string =>
         : phase === 'clues'
           ? 'Escribid la pista en el móvil'
           : 'Comparando las pistas';
-
-const cancelledLabel = (count: number): string =>
-    count === 0
-        ? 'Ninguna repetida'
-        : count === 1
-          ? 'Una pista anulada'
-          : `${count} pistas anuladas`;

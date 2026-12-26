@@ -37,6 +37,8 @@ import { PISTA_UNICA_ID } from './manifest';
 const SETTLE_MS = 800;
 /** At zero the phones send whatever is half written: time for that to arrive. */
 const GRACE_MS = 2_500;
+/** After a reload with the time already over: what the phones said has to be read again first. */
+const CATCH_UP_MS = 2_500;
 
 /**
  * Pista única's engine, with no screen attached: it reads the phones, runs the rules and publishes.
@@ -91,11 +93,13 @@ export function usePistaEngine(session: LiveSession<string>) {
 
     const timeUp = useTimeUp(
         game.endsAt === null ? null : game.endsAt + (phase === 'clues' ? GRACE_MS : 0),
+        CATCH_UP_MS,
     );
     const everyoneIn = expectedGivers(game).every(({ seat }) => ready.includes(seat));
 
     const choice = phase === 'choose' ? said(picker) : null;
-    const picked = choice?.kind === 'pick' ? choice.index : phase === 'choose' && timeUp ? 0 : null;
+    const chosen = choice?.kind === 'pick' && game.card.words[choice.index] ? choice.index : null;
+    const picked = chosen ?? (phase === 'choose' && timeUp ? 0 : null);
     useEffect(() => {
         if (picked !== null) dispatch({ type: 'pick', index: picked, now: serverNow() });
     }, [picked, dispatch]);

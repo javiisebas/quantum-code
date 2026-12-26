@@ -30,9 +30,9 @@ export function HostControls({ engine }: { engine: ChispasEngine }) {
                 <HostActions
                     secondary={[
                         {
-                            label: canClose ? 'No esperar más' : 'Esperando el primer voto',
+                            // With no clock and nobody voting, this is the only way on.
+                            label: canClose ? 'No esperar más' : 'Saltar la votación',
                             onPress: engine.close,
-                            isDisabled: !canClose,
                         },
                     ]}
                 />

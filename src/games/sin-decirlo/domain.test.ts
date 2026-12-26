@@ -5,9 +5,11 @@ import {
     afterTurn,
     applyMarks,
     bestDescribers,
+    CARDS_AHEAD,
     cardsWanted,
     createGame,
     currentCard,
+    dealtCards,
     DEFAULT_RULES,
     Game,
     HAND_SIZE,
@@ -191,6 +193,16 @@ describe('a turn', () => {
         expect(lastResolved(onPhone)).toBe(1);
     });
 
+    it('sends out a few cards ahead, and never takes back one it sent', () => {
+        const game = playing();
+        expect(dealtCards(game)).toHaveLength(1 + CARDS_AHEAD);
+        const hit = reducer(game, { type: 'marks', marks: ['hit', 'hit'], pardons: [] });
+        const undone = reducer(hit, { type: 'marks', marks: ['hit', null], pardons: [] });
+        expect(currentCard(undone.plays)).toBe(1);
+        expect(dealtCards(undone)).toEqual(dealtCards(hit));
+        expect(dealtCards(hit)).toHaveLength(3 + CARDS_AHEAD);
+    });
+
     it('is topped up without repeating a card', () => {
         const game = playing();
         const fresh = CARDS.slice(HAND_SIZE - 2, HAND_SIZE + 3);
@@ -220,13 +232,14 @@ describe('a turn', () => {
 });
 
 describe('the game', () => {
-    it('alternates teams, rotates describers and keeps the unseen cards', () => {
+    it('alternates teams, rotates describers and keeps the cards that never left the host', () => {
         let game = start();
         const order = [game.describer.seat];
         for (let i = 2; i <= 5; i++) {
-            const unseen = game.hand.slice(2);
+            // One hit, the card on show and the ones ahead of it.
+            const kept = game.hand.slice(2 + CARDS_AHEAD);
             game = turnOf(game, hits(1), `n${i}`);
-            expect(game.hand.slice(0, unseen.length)).toEqual(unseen);
+            expect(game.hand.slice(0, kept.length)).toEqual(kept);
             expect(game.hand).toHaveLength(HAND_SIZE);
             order.push(game.describer.seat);
         }
@@ -236,7 +249,13 @@ describe('the game', () => {
     });
 
     it('gives the turn to a teammate when the describer is not there', () => {
-        const skipped = reducer(start(), { type: 'skip', nonce: 'other' });
+        const before = start();
+        const fresh = CARDS.slice(HAND_SIZE, HAND_SIZE + cardsWanted(before));
+        const skipped = reducer(before, { type: 'skip', nonce: 'other', fresh });
+        const held = dealtCards(before);
+        expect(skipped.hand).toHaveLength(HAND_SIZE);
+        // The one skipped is guessing now, and had these on their phone.
+        expect(skipped.hand.filter((card) => held.includes(card))).toEqual([]);
         expect(skipped.describer.seat).toBe(3);
         expect(skipped.activeTeam).toBe(0);
         expect(skipped.round).toBe(1);

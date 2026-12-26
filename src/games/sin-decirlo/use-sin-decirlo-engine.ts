@@ -16,6 +16,7 @@ import {
     cardsWanted,
     createGame,
     currentCard,
+    dealtCards,
     GRACE_MS,
     LOW_HAND,
     newNonce,
@@ -36,6 +37,9 @@ import {
     TurnSecret,
 } from './domain';
 import { SIN_DECIRLO_ID } from './manifest';
+
+/** What a host coming back after the bell waits for the marks sent while it was away. */
+const CATCH_UP_MS = 4_000;
 
 /**
  * Sin decirlo's engine, with no screen attached: it reads the phones, runs the rules and publishes.
@@ -86,13 +90,15 @@ export function useSinDecirloEngine(session: LiveSession<Card>) {
         dispatch({ type: 'buzz', buzzes: JSON.parse(buzzesKey) });
     }, [buzzesKey, plays, dispatch]);
 
-    const runningLow = phase === 'play' && hand.length - currentCard(plays) < LOW_HAND;
+    // Tried again with every card: a draw from a small deck may bring only cards already in hand.
+    const current = currentCard(plays);
+    const runningLow = phase === 'play' && hand.length - current < LOW_HAND;
     useEffect(() => {
         if (runningLow) dispatch({ type: 'topUp', fresh: options.draw(LOW_HAND) });
-    }, [runningLow, hand.length, options, dispatch]);
+    }, [runningLow, current, hand.length, options, dispatch]);
 
-    const timeUp = useTimeUp(phase === 'play' && endsAt !== null ? endsAt + GRACE_MS : null);
-    const outOfCards = phase === 'play' && currentCard(plays) >= hand.length;
+    const timeUp = useTimeUp(endsAt === null ? null : endsAt + GRACE_MS, CATCH_UP_MS);
+    const outOfCards = phase === 'play' && current >= hand.length;
     const closeTurn = useCallback(() => dispatch({ type: 'close' }), [dispatch]);
     useEffect(() => {
         if (timeUp) closeTurn();
@@ -158,18 +164,19 @@ export function useSinDecirloEngine(session: LiveSession<Card>) {
 
     // Dealt before the clock starts, so the first card is already there when it does.
     const secretIsLive = phase === 'ready' || phase === 'play';
+    const dealt = dealtCards(game).length;
     const secret = useMemo<TurnSecret | null>(
         () =>
             secretIsLive
                 ? {
                       nonce,
-                      cards: hand.map(({ word, forbidden }) => ({
+                      cards: hand.slice(0, dealt).map(({ word, forbidden }) => ({
                           word,
                           forbidden: forbidden.slice(0, rules.forbidden),
                       })),
                   }
                 : null,
-        [secretIsLive, nonce, hand, rules.forbidden],
+        [secretIsLive, nonce, hand, dealt, rules.forbidden],
     );
     const seats = [describer, ...rivals].map(({ seat }) => seat).join();
     const secrets = useMemo<Record<number, TurnSecret> | null>(
@@ -195,7 +202,12 @@ export function useSinDecirloEngine(session: LiveSession<Card>) {
                 nonce: newNonce(),
                 fresh: options.draw(cardsWanted(game)),
             }),
-        skip: () => dispatch({ type: 'skip', nonce: newNonce() }),
+        skip: () =>
+            dispatch({
+                type: 'skip',
+                nonce: newNonce(),
+                fresh: options.draw(cardsWanted(game)),
+            }),
         closeTurn,
         pardon: (card: number) => dispatch({ type: 'pardon', card }),
         review: (outcomes: Outcome[]) => dispatch({ type: 'review', outcomes }),

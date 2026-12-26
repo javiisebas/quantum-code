@@ -14,6 +14,7 @@ import { LivePlayerShell } from '../_shared/live/LivePlayerShell';
 import { LateJoinCard, LiveWaiting, PhoneStage } from '../_shared/live/PhoneStage';
 import { useCue } from '../_shared/live/use-cue';
 import { useGameState } from '../_shared/live/use-game-state';
+import { useTimeUp } from '../_shared/live/use-time-up';
 import { listNames, pointsLabel, votesLabel } from '../_shared/text';
 import { CheerBar } from './Cheers';
 import {
@@ -42,7 +43,6 @@ import {
     useReveal,
 } from './parts';
 import { recall, remember } from './remembered';
-import { usePassed } from './use-passed';
 
 /** Typing stops for this long and the draft goes to the host, in case time runs out. */
 const DRAFT_MS = 1_200;
@@ -180,7 +180,7 @@ function WritePhone({
     const [draft, setDraft] = useState(saved.text);
     const [done, setDone] = useState(saved.done);
     const text = cleanAnswer(draft);
-    const timeUp = usePassed(state.endsAt === null ? [] : [state.endsAt]) > 0;
+    const timeUp = useTimeUp(state.endsAt);
 
     // At once when it is final or time is up; a while after the last keystroke when it is not.
     const final = done || (timeUp && text !== '');

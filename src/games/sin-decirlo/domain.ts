@@ -23,9 +23,11 @@ export const TEAMS = [0, 1] as const;
 export const TEAM_NAMES = ['Equipo Azul', 'Equipo Naranja'] as const;
 export const MIN_TEAM_SIZE = 2;
 
-/** Cards on the describer's phone when the turn starts, so the next one never waits for the net. */
+/** Cards the host holds when a turn starts. */
 export const HAND_SIZE = 20;
-/** With fewer than this left to see, the hand is topped up. */
+/** Cards the phones hold beyond the one on show, so the next one never waits for the network. */
+export const CARDS_AHEAD = 5;
+/** With fewer than this left to see, the hand is topped up. Above `CARDS_AHEAD`, or it runs dry. */
 export const LOW_HAND = 8;
 /** How long a last-second answer may take to arrive from a phone. */
 export const GRACE_MS = 1_200;
@@ -96,7 +98,7 @@ export interface Game {
     /** How many times each team has described: rotates its describer. */
     teamTurns: [number, number];
     describer: LivePlayer;
-    /** This turn's cards. What is left unseen opens the next one. */
+    /** This turn's cards. The ones that never left the host open the next one. */
     hand: Card[];
     /** When the turn ends, in `serverNow()` time. */
     endsAt: number | null;
@@ -123,7 +125,7 @@ export type Action =
     /** Without `rev` it comes from the host's own device, which needs no ordering. */
     | { type: 'review'; outcomes: Outcome[]; rev?: number }
     | { type: 'next'; nonce: string; fresh: Card[] }
-    | { type: 'skip'; nonce: string }
+    | { type: 'skip'; nonce: string; fresh: Card[] }
     | { type: 'restart' };
 
 export const createGame = (players: LivePlayer[], rules: Rules = DEFAULT_RULES): Game => ({
@@ -240,17 +242,29 @@ const applyBuzz = (plays: Play[], { card, attempt }: Buzz, cards: number): Play[
     );
 };
 
-/** Cards nobody has seen yet. */
-const unseen = (game: Game): Card[] =>
-    game.phase === 'review' ? game.hand.slice(game.review.length) : game.hand;
+/**
+ * The part of the hand that has gone out to the describer and the rivals. It never shrinks within
+ * a turn: `plays` keeps its length when a mark is undone.
+ */
+export const dealtCards = ({ hand, plays }: Pick<Game, 'hand' | 'plays'>): Card[] =>
+    hand.slice(0, plays.length + 1 + CARDS_AHEAD);
+
+/**
+ * Cards that are still only on the host. The dealt ones are spent even if nobody saw them: the
+ * rivals who hold them are the ones guessing in the next turn.
+ */
+const undealt = (game: Game): Card[] =>
+    game.phase === 'setup' || game.phase === 'final'
+        ? game.hand
+        : game.hand.slice(dealtCards(game).length);
 
 const withFresh = (hand: Card[], fresh: Card[]): Card[] => {
     const held = new Set(hand.map(({ word }) => word));
     return [...hand, ...fresh.filter(({ word }) => !held.has(word))];
 };
 
-/** How many cards to draw for the turn that `start` or `next` opens. */
-export const cardsWanted = (game: Game): number => Math.max(0, HAND_SIZE - unseen(game).length);
+/** How many cards to draw for the turn that `start`, `next` or `skip` opens. */
+export const cardsWanted = (game: Game): number => Math.max(0, HAND_SIZE - undealt(game).length);
 
 /* ------------------------------------------------------------------ the game */
 
@@ -378,7 +392,7 @@ export const reducer = (game: Game, action: Action): Game => {
                     ...game.hits,
                     [seat]: (game.hits[seat] ?? 0) + countOf(game.review, 'hit'),
                 },
-                hand: withFresh(unseen(game), action.fresh),
+                hand: withFresh(undealt(game), action.fresh),
             };
             if (!next) return { ...settled, phase: 'final' };
             return dealTurn(
@@ -388,13 +402,16 @@ export const reducer = (game: Game, action: Action): Game => {
         }
         case 'skip':
             if (game.phase !== 'ready') return game;
-            return dealTurn(game, { team: game.activeTeam, nonce: action.nonce });
+            return dealTurn(
+                { ...game, hand: withFresh(undealt(game), action.fresh) },
+                { team: game.activeTeam, nonce: action.nonce },
+            );
         case 'restart':
             return {
                 ...createGame(game.players, game.rules),
                 turn: game.turn,
                 teams: game.teams,
-                hand: unseen(game),
+                hand: undealt(game),
             };
     }
 };

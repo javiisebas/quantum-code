@@ -38,6 +38,15 @@ const UNRELATED = new Set(
         'pasta/pastor placa/placer poste/postal pasta/pastilla salvo/salvaje talla/taller torno/tornado',
         'visa/visita carta/cartera luna/lunes cielo/celoso suelo/solar corona/cuero',
         'melon/miel tanga/tango vaca/vacacion',
+        'acta/acto arca/arco bomba/bombo caña/caño carga/cargo cinta/cinto cuadra/cuadro',
+        'falla/fallo fonda/fondo manta/manto marea/mareo partida/partido pulpa/pulpo rueda/ruedo',
+        'talla/tallo teja/tejo tormenta/tormento tuba/tubo',
+        'calar/calor campana/campo cantera/canto carrera/carro colar/color coral/cuero granada/grano',
+        'medida/miedo medir/miedo parto/partido pelota/piel placa/placaje terraza/tierra terror/tierra',
+        'torta/tortura ventana/viento',
+        'abajo/ajo ajo/bajo ajo/debajo ajo/trabajo oro/coro oro/loro oro/tesoro oro/toro eco/hueco',
+        'eco/seco sal/salida sal/salon sal/salsa sal/salto sal/salud acero/cero globo/lobo',
+        'granada/rana nata/natacion novela/vela',
     ]
         .join(' ')
         .split(' ')
@@ -53,6 +62,9 @@ const singulars = (word: string): string[] => {
     if (word.length >= 6 && word.endsWith('eis')) forms.push(`${word.slice(0, -2)}y`);
     return forms;
 };
+
+const areUnrelated = (formsA: string[], formsB: string[]): boolean =>
+    formsA.some((a) => formsB.some((b) => UNRELATED.has([a, b].sort().join('/'))));
 
 /** «gato» and «gata», «doctor» and «doctora». */
 const isGenderPair = (a: string, b: string): boolean => {
@@ -188,7 +200,7 @@ export const likeness = (first: string, second: string): Likeness | null => {
     if (a === b) return 'same';
 
     const [formsA, formsB] = [singulars(a), singulars(b)];
-    if (somePair(formsA, formsB, (x, y) => UNRELATED.has([x, y].sort().join('/')))) return null;
+    if (areUnrelated(formsA, formsB)) return null;
     if (somePair(formsA, formsB, (x, y) => x === y || isGenderPair(x, y))) return 'same';
 
     const related = (x: string, y: string) =>
@@ -222,6 +234,8 @@ export const likenessToWord = (clue: string, word: string): Likeness | null => {
         const like = likeness(clue, part);
         if (like === 'same') return 'same';
         const hidden = normalize(part);
+        // «tesoro» has «oro» inside only by chance.
+        if (areUnrelated(singulars(given), singulars(hidden))) continue;
         const holds =
             (hidden.length >= 4 && given.includes(hidden)) ||
             (hidden.length === 3 && (given.startsWith(hidden) || given.endsWith(hidden))) ||
@@ -240,6 +254,7 @@ export const isRightAnswer = (answer: string, word: string): boolean => {
     const target = normalize(contentWords(word).join(' '));
     if (!guess) return false;
     if (guess === target || likeness(guess, target) === 'same') return true;
+    if (areUnrelated(singulars(guess), singulars(target))) return false;
     if (sound(guess) === sound(target) || isSlip(guess, target)) return true;
     const changed = [...target].filter((letter, index) => letter !== guess[index]).length;
     return target.length >= 8 && guess.length === target.length && changed === 1;

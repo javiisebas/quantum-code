@@ -9,6 +9,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LiveSession } from '../_shared/live/live-session';
 import { useEngineReducer } from '../_shared/live/use-engine-reducer';
+import { useTimeUp } from '../_shared/live/use-time-up';
 import {
     Ballots,
     buildAnswers,
@@ -31,13 +32,12 @@ import {
     VOTE_SECONDS,
 } from './domain';
 import { CHISPAS_ID } from './manifest';
-import { usePassed } from './use-passed';
 
 /** After the last one is in: room to regret a typo, and for the table to look up. */
 const SETTLE_MS = 2_000;
 /** Past the deadline, for what the phones send at the very last second to arrive. */
 const GRACE_MS = 2_500;
-/** After a reload the answers take a moment to be read again: don't close on an empty table. */
+/** After a reload or a nap the answers take a moment to be read: don't close on an empty table. */
 const WARM_UP_MS = 5_000;
 
 /**
@@ -124,7 +124,10 @@ export function useChispasEngine(session: LiveSession<string>) {
 
     const [warmAt] = useState(() => serverNow() + WARM_UP_MS);
     const { endsAt } = game;
-    const outOfTime = usePassed(endsAt === null ? [] : [Math.max(endsAt + GRACE_MS, warmAt)]) > 0;
+    const outOfTime = useTimeUp(
+        endsAt === null ? null : Math.max(endsAt + GRACE_MS, warmAt),
+        WARM_UP_MS,
+    );
     useEffect(() => {
         if (outOfTime) close();
     }, [outOfTime, close]);

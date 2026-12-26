@@ -20,7 +20,7 @@ export const SPARK_BONUS = 200;
 /** With three at the table, two agreeing is just an ordinary round. */
 const MIN_SPARK_VOTES = 3;
 /** Up to this many players a second vote would reach almost every answer. */
-export const MAX_SINGLE_VOTE_PLAYERS = 5;
+const MAX_SINGLE_VOTE_PLAYERS = 5;
 export const VOTE_SECONDS = 45;
 /** Lets every phone hear that the reveal is on before it starts. */
 const REVEAL_LEAD_MS = 700;
@@ -308,7 +308,11 @@ export const reducer = (game: Game, action: Action): Game => {
     switch (action.type) {
         case 'closeWrite':
             if (game.phase !== 'write') return game;
-            if (action.answers.length < 2) return reveal(game, action.answers, {}, action.now);
+            if (action.answers.length < 2) {
+                // No vote to notice who is back, so whoever has written is.
+                const away = game.away.filter((seat) => ownAnswer(action.answers, seat) === null);
+                return { ...reveal(game, action.answers, {}, action.now), away };
+            }
             return {
                 ...game,
                 phase: 'vote',

@@ -133,16 +133,16 @@ const PACKS: Record<string, string[]> = {
         Sancho
     `),
     picante: list(`
-        beso, lengüetazo, caricia, cosquillas, abrazo, sábanas, pijama, lencería, tanga,
-        sujetador, tacones, medias, esposas, antifaz, plumas, masaje, jacuzzi, velas, champán,
-        chupito, gin-tonic, cubata, coctelera, discoteca, reservado, after, garito, ligue, match, ghosting, ex, amante, celos, infiel, soltero, suegra, boda, despedida,
-        divorcio, preliminares, orgasmo, gemido, condón, vibrador, lubricante,
-        juguete, fantasía, fetiche, striptease, barra fija, póster, desnudo, nudista, bikini,
-        topless, escote, ombligo, cadera, culo, muslo, pezón, bigote, tatuaje, piercing,
-        seducción, piropo, flechazo, química, morbo, pecado, tentación, secreto, mentira,
-        promesa, excusa, mensaje, foto borrosa, videollamada, bloqueado, sofá cama, motel,
-        vestuario, gimnasio, sudor, perfume, pintalabios, chupetón, moratón, afrodisíaco,
-        ostras, trío, Kamasutra, serenata
+        beso, lengüetazo, caricia, cosquillas, abrazo, susurro, pijama, lencería, tanga,
+        sujetador, tacones, medias, esposas, antifaz, guiño, masaje, jacuzzi, candelabro, champán,
+        chupito, gin-tonic, cubata, coctelera, discoteca, reservado, after, garito, ligue, match,
+        ghosting, ex, amante, celos, infiel, soltero, suegra, boda, despedida, divorcio,
+        preliminares, orgasmo, gemido, condón, vibrador, lubricante, juguete, fantasía, fetiche,
+        striptease, barra fija, póster, desnudo, nudista, bikini, topless, escote, ombligo,
+        cadera, culo, muslo, pezón, bigote, tatuaje, piercing, seducción, piropo, flechazo,
+        química, morbo, pecado, tentación, secreto, mentira, promesa, excusa, mensaje, foto
+        borrosa, videollamada, bloqueado, sofá cama, motel, vestuario, gimnasio, sudor, perfume,
+        pintalabios, chupetón, moratón, afrodisíaco, ostras, trío, Kamasutra, serenata
     `),
 };
 
